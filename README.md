@@ -49,22 +49,23 @@ merged pull request.
 
 <p align="center">
   <img src="assets/kibble-demo.gif" width="100%"
-    alt="kibble reads a README's install steps and flags a documented brew install that names a formula that does not exist, with the line number and the reason">
+    alt="kibble runs two READMEs. The first documents a brew formula that does not exist and fails with the line number and the reason. The second documents a flag prettier does not have, and kibble fails the example and reports the flag as drift. Then the same failure as JSON, and exit code 1">
 </p>
 
 ```
 myrepo
-  ! brew             0s  GAP  no formula, cask, or alias named "acme/tap/nope" in the c…
   – doc-coverage     0s  SKIP  no command list in the help output to check against
-  ✗ example         22s  FAIL  b1 "mytool --nosuchflag" exited 2: flag provided but not d…
-      myrepo/README.md:17
-      $ mytool --nosuchflag
-        exited 2: flag provided but not defined: -nosuchflag
-  ✓ flag-check       0s  2 cited flags ok, 0 subcommands cited
-  ✓ go-install      22s  v1.4.0
+  ✗ example          2s  FAIL  README.md b1 "prettier --frobnicate" exited 2: [error] No par…  (node:22)
+      README.md:9
+      $ prettier --frobnicate
+        exited 2: [error] No parser and no file path given, couldn't infer
+        a parser.
+  ! flag-check       0s  DRIFT  missing --frobnicate
+  ✓ npm-install      2s  3.10.1  (node:22)
 
 FAILED  a documented line ran and did not work
-2 passed  1 failed  1 gap  1 other  5 checks in 45s
+1 passed  1 failed  2 other  4 checks in 4s
+established on linux/arm64, network enabled, no credentials
 ```
 
 kibble does not check whether your documentation exists. It checks whether the interface
