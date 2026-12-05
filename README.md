@@ -23,8 +23,8 @@
 
 ## The proof so far
 
-**14 documentation fixes merged upstream, in projects with 190k GitHub stars between them.
-kibble found 10 of them on its own, in projects it had never seen before.**
+**kibble found 10 documentation bugs, now fixed upstream, in projects with 52k GitHub stars
+between them, none of which it had seen before.**
 
 kibble read each project's docs, ran them from zero in a clean container, and these
 documented commands failed:
@@ -41,11 +41,11 @@ documented commands failed:
 | [wait4x/wait4x](https://github.com/wait4x/wait4x)               | DNS check examples                       | Flags that do not exist                                            | [wait4x#577](https://github.com/wait4x/wait4x/pull/577)                                                            |
 | [ehmicky/nve](https://github.com/ehmicky/nve)                   | Running tests on an old Node version     | A module error from a stale compatibility note                     | [nve#82](https://github.com/ehmicky/nve/pull/82)                                                                   |
 
-The other four came from a hand check of pyenv, ShellCheck, jq, and GoReleaser, where kibble
-missed them. Each one became a row in kibble's recall corpus, a scoreboard of real bugs kibble
-walked past, run in CI. kibble now catches the jq bug on its own, and the job fails if it ever
-stops. [docs/FINDS.md](docs/FINDS.md) lists all 14 with the exact line, the exit code, and the
-merged pull request.
+kibble also keeps score of what it misses. A hand check of pyenv, ShellCheck, jq, and
+GoReleaser found four more bugs that kibble walked past, and each one became a row in kibble's
+recall corpus, run in CI. kibble now catches the jq bug on its own, and the job fails if it ever
+stops. [docs/FINDS.md](docs/FINDS.md) lists all 14 merged fixes, kibble's ten and the four hand
+finds, with the exact line, the exit code, and the merged pull request.
 
 <p align="center">
   <img src="assets/kibble-demo.gif" width="100%"
