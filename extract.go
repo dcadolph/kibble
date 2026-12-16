@@ -86,12 +86,14 @@ var (
 	// leading flags such as `-v` or `-tags 'postgres'` before the module path.
 	reGoInstall = regexp.MustCompile(
 		`\bgo\s+install\s+(?:-\S+(?:\s+(?:'[^']*'|"[^"]*"|[^-\s@][^\s@]*))?\s+)*(\S+@\S+)`)
-	// reBrew matches a `brew install <target>` invocation.
 	// reBrew captures the flags and the first target of a brew install. Flags
 	// come first so `brew install --cask alacritty` names alacritty, not
 	// --cask; reading a flag as the formula accused working docs of citing a
-	// formula that does not exist.
-	reBrew = regexp.MustCompile(`\bbrew\s+install\s+((?:-[\w-]+\s+)*)(\S+)`)
+	// formula that does not exist. The target must be a whole shell word of
+	// formula characters: shell_gpt's README quotes a call,
+	// shell_command="brew install jq"), and reading up to the next space made
+	// jq") a formula that does not exist.
+	reBrew = regexp.MustCompile(`\bbrew\s+install\s+((?:-[\w-]+\s+)*)([\w@+./-]+)(?:\s|$|[;&|)])`)
 	// reGitClone matches a `git clone` invocation. It deliberately does not
 	// capture the target, since flags sit between the subcommand and the URL
 	// and the first token is often one of them. cloneTarget reads the target.
