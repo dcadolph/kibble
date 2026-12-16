@@ -133,6 +133,14 @@ func TestExtract(t *testing.T) {
 		WantCount: 1, WantBins: []string{"y"},
 	}, { // Test 2: a README with no install commands yields nothing.
 		In: "# Title\n\nSome prose with no commands.\n", WantCount: 0,
+	}, { // Test 3: a transcript of a past run only quotes its commands, so a
+		// brew install echoed inside it is not one the reader is asked to run.
+		In: "```\nmyrepo\n  ! brew  0s  GAP  no formula named \"acme/tap/nope\"\n" +
+			"      $ brew install acme/tap/nope\n```\n",
+		WantCount: 0,
+	}, { // Test 4: a prompted block the reader runs still yields its install.
+		In:        "```console\n$ brew install jq\n```\n",
+		WantCount: 1,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

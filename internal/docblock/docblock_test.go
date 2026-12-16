@@ -410,3 +410,45 @@ func TestCodeBlocksDetails(t *testing.T) {
 		t.Errorf("details positions mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// TestTranscriptBlock checks that a fenced block showing a past session keeps
+// no lines to run, while a prompted block the reader runs keeps its own.
+func TestTranscriptBlock(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In        string
+		WantLines []string
+	}{{ // Test 0: kibble's own README sample opens on output and only quotes
+		// the command it ran.
+		In: "```\nmyrepo\n  ✗ example   2s  FAIL  b1\n      README.md:9\n" +
+			"      $ prettier --frobnicate\n        exited 2: [error] No parser\n```\n",
+		WantLines: nil,
+	}, { // Test 1: a prompted block that opens on a comment is run.
+		In:        "```console\n# install it\n$ brew install jq\n```\n",
+		WantLines: []string{"# install it", "$ brew install jq", ""},
+	}, { // Test 2: typer's blocks open on a // comment and are run.
+		In:        "```console\n// Run your application\n$ typer main.py run\n```\n",
+		WantLines: []string{"// Run your application", "$ typer main.py run", ""},
+	}, { // Test 3: a tilde run is a reStructuredText underline that opens a
+		// false fence on prose, as on flask's installation page, and keeps its
+		// prompted install.
+		In:        "Title\n~~~~~\n\nInstall it:\n\n    $ pip install Flask\n",
+		WantLines: []string{"", "Install it:", "", "    $ pip install Flask", ""},
+	}, { // Test 4: an indented block that opens on prose keeps its lines, as a
+		// reStructuredText page read as markdown does.
+		In:        "Text.\n\n    Install it:\n\n    $ pip install Flask\n",
+		WantLines: []string{"Install it:", "", "$ pip install Flask", ""},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			blocks := CodeBlocks(test.In)
+			if len(blocks) != 1 {
+				t.Fatalf("got %d blocks, want 1: %+v", len(blocks), blocks)
+			}
+			if diff := cmp.Diff(test.WantLines, blocks[0].Lines, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("lines mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
