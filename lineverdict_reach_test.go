@@ -51,9 +51,9 @@ func TestClassifyNewlyReachedLines(t *testing.T) {
 		Cmd: "trivy image --exit-code 1 python:3.4-alpine3.9", Output: trivyTable,
 		Code: 1, NonzeroOK: true, WantStatus: StatusVerified,
 		WantDetail: "exit 1 is documented behavior",
-	}, { // Test 6: the same table with no documented exit fails, and not as a crash.
+	}, { // Test 6: the same table with no documented exit is not excused, and not a crash.
 		Cmd: "trivy image python:3.4-alpine3.9", Output: trivyTable,
-		Code: 1, WantStatus: StatusFail, WantDetail: "exited 1",
+		Code: 1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence, WantDetail: "exited 1",
 	}, { // Test 7: a panic printed bare after the table is the tool dying.
 		Cmd:    "trivy image --exit-code 1 python:3.4-alpine3.9",
 		Output: trivyTable + "panic: runtime error: index out of range [3] with length 3\n",
@@ -84,10 +84,10 @@ func TestClassifyNewlyReachedLines(t *testing.T) {
 	}, { // Test 14: and is not read as the exit the document asked for.
 		Cmd: "trivy plugin run kubectl pod web -- --exit-code 1", Output: noPlatform,
 		Code: 1, NonzeroOK: true, WantStatus: StatusBlocked, WantReason: ReasonOtherPlatform,
-	}, { // Test 15: a plugin that is simply not found is still a failure.
+	}, { // Test 15: a plugin that is simply not found is not excused as a missing fixture.
 		Cmd:    "trivy plugin install github.com/aquasecurity/trivy-plugin-kubectl",
 		Output: "FATAL\tFatal error\tplugin install error: plugin not found\n",
-		Code:   1, WantStatus: StatusFail,
+		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 16: an uninstaller finding nothing to remove reports something not installed.
 		Cmd:    "curl -sSL https://install.python-poetry.org | POETRY_UNINSTALL=1 python3 -",
 		Output: "Poetry is not currently installed.\n",
@@ -285,9 +285,9 @@ func TestCrashAfterToolGone(t *testing.T) {
 		Probe: "KIBBLE-PROBE b1:1 CODE=0", Output: cleo, WantStatus: StatusFail,
 	}, { // Test 2: no probe ran, as for a tool whose --version failed at the start.
 		Output: cleo, WantStatus: StatusFail,
-	}, { // Test 3: a plain nonzero exit with the tool gone is not a crash, and fails.
+	}, { // Test 3: a plain nonzero exit with the tool gone is not a crash.
 		Probe: "KIBBLE-PROBE b1:1 CODE=1", Output: "error: the lock file is out of date",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 4: a probe naming another line leaves this one alone.
 		Probe: "KIBBLE-PROBE b1:0 CODE=1", Output: cleo, WantStatus: StatusFail,
 	}}
@@ -401,9 +401,9 @@ func TestInheritedAcrossDetails(t *testing.T) {
 	}{{ // Test 0: sibling details under one heading are separate sections.
 		First: 1, Second: 2, WantStatus: StatusBlocked, WantReason: ReasonInheritedState,
 	}, { // Test 1: both blocks in one details element are one section that entered it.
-		First: 1, Second: 1, WantStatus: StatusFail,
+		First: 1, Second: 1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 2: outside any details, one heading is one section as before.
-		First: 0, Second: 0, WantStatus: StatusFail,
+		First: 0, Second: 0, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

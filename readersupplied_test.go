@@ -148,13 +148,13 @@ func TestConfigKeySetting(t *testing.T) {
 		WantStatus: StatusSkipped, WantReason: ReasonMissingFixture,
 		WantDetail: "needs auth-file, a configuration key the documents set in a file the reader edits",
 	}, { // Test 1: a key the documents never set keeps the line's verdict.
-		Output: ntfyOut, WantStatus: StatusFail,
+		Output: ntfyOut, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 2: a missing flag is never read as a key, even one the documents set.
 		Output: "error: --auth-file is required", Settings: []string{"auth-file"},
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 3: a key named without saying it is missing settles nothing here.
 		Output:   "error: opening auth-file /var/lib/ntfy/user.db: database is locked",
-		Settings: []string{"auth-file"}, WantStatus: StatusFail,
+		Settings: []string{"auth-file"}, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

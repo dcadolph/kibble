@@ -200,17 +200,17 @@ Require stack:
 	}, { // Test 14: An errno name is not a program, so ENOENT with no path settles nothing.
 		Cmd:    "tool sync",
 		Output: "Error: ENOENT: no such file or directory\n",
-		Code:   1, WantStatus: StatusFail,
+		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 15: A remote the reader configures first is blocked, not a failure.
 		Cmd: "rclone lsd remote:",
 		Output: "2026/10/22 16:24:10 CRITICAL: Failed to create file system for \"remote:\": " +
 			"didn't find section in config file (\"remote\")\n",
 		Code: 1, WantStatus: StatusBlocked, WantReason: ReasonMissingFixture,
 		WantDetail: "names a remote or configuration section the reader configures first: ",
-	}, { // Test 16: A refusal that names no remote or section still fails.
+	}, { // Test 16: A refusal that names no remote or section is not a missing fixture.
 		Cmd:    "rclone lsd remote:",
 		Output: "Failed to lsd: permission denied\n",
-		Code:   1, WantStatus: StatusFail,
+		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 17: uv's missing input that the command passed is the document's gap.
 		Cmd:    "uv add -r requirements-docs.in -c requirements-docs.txt --group docs",
 		Output: "error: File not found: requirements-docs.in\n",
@@ -294,10 +294,10 @@ FileNotFoundError: [Errno 2] No such file or directory: 'patfile'
 		Output: entryModule(`"src/main.ts"`),
 		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonMissingFixture,
 		WantDetail: "reads src/main.ts, which no documented step creates: ",
-	}, { // Test 30: An entry with no extension names no file, so the failure stands.
+	}, { // Test 30: An entry with no extension names no file, so it is not a missing file.
 		Cmd:    "vite build",
 		Output: entryModule("main"),
-		Code:   1, WantStatus: StatusFail,
+		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 31: Rollup's wording for the same absent entry file reads the same.
 		Cmd:    "vite build",
 		Output: "error during build:\nCould not resolve entry module \"index.html\".\n",

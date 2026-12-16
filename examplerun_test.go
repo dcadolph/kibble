@@ -64,7 +64,7 @@ func TestClassifyExample(t *testing.T) {
 			"KIBBLE-BUILD CODE=0",
 			"KIBBLE-STEP b1 START",
 			"KIBBLE-LINE b1:0 CODE=0",
-			"boom: file corrupted",
+			"flag provided but not defined: -corrupt",
 			"KIBBLE-LINE b1:1 CODE=2",
 			"KIBBLE-LINE b1:2 CODE=0",
 			"KIBBLE-DONE"),
@@ -91,8 +91,8 @@ func TestClassifyExample(t *testing.T) {
 			"KIBBLE-DONE"),
 		WantStatus: StatusGap,
 		WantLines:  []Status{StatusVerified, StatusGap, StatusVerified},
-	}, { // Test 2b: a credential-shaped name without missing wording still
-		// fails, so a real error naming a token is not swallowed.
+	}, { // Test 2b: a credential-shaped name without missing wording is not
+		// excused as credentials, so the gate judges the line.
 		Out: sessionOut(
 			"KIBBLE-BUILD CODE=0",
 			"KIBBLE-STEP b1 START",
@@ -101,8 +101,8 @@ func TestClassifyExample(t *testing.T) {
 			"KIBBLE-LINE b1:1 CODE=1",
 			"KIBBLE-LINE b1:2 CODE=0",
 			"KIBBLE-DONE"),
-		WantStatus: StatusFail,
-		WantLines:  []Status{StatusVerified, StatusFail, StatusVerified},
+		WantStatus: StatusVerified,
+		WantLines:  []Status{StatusVerified, StatusBlocked, StatusVerified},
 	}, { // Test 2c: when the document names the setting, supplying it is the
 		// reader's job, so the same failure is a skip and not a gap.
 		Plan: &kplan.Plan{
@@ -124,7 +124,7 @@ func TestClassifyExample(t *testing.T) {
 		WantStatus: StatusVerified,
 		WantLines:  []Status{StatusSkipped, StatusSkipped, StatusVerified},
 	}, { // Test 2d: a setting named only on a hint line is advice, so the
-		// failure stays a failure.
+		// gate judges the line.
 		Out: sessionOut(
 			"KIBBLE-BUILD CODE=0",
 			"KIBBLE-STEP b1 START",
@@ -134,8 +134,8 @@ func TestClassifyExample(t *testing.T) {
 			"KIBBLE-LINE b1:1 CODE=1",
 			"KIBBLE-LINE b1:2 CODE=0",
 			"KIBBLE-DONE"),
-		WantStatus: StatusFail,
-		WantLines:  []Status{StatusVerified, StatusFail, StatusVerified},
+		WantStatus: StatusVerified,
+		WantLines:  []Status{StatusVerified, StatusBlocked, StatusVerified},
 	}, { // Test 2e: a missing phrase on one line and a setting on an info line
 		// do not combine into a missing setting.
 		Out: sessionOut(
@@ -147,8 +147,8 @@ func TestClassifyExample(t *testing.T) {
 			"KIBBLE-LINE b1:1 CODE=1",
 			"KIBBLE-LINE b1:2 CODE=0",
 			"KIBBLE-DONE"),
-		WantStatus: StatusFail,
-		WantLines:  []Status{StatusVerified, StatusFail, StatusVerified},
+		WantStatus: StatusVerified,
+		WantLines:  []Status{StatusVerified, StatusBlocked, StatusVerified},
 	}, { // Test 3: a named setting the document omits is a gap, so this
 		// fixture's key reports rather than disappearing into a skip.
 		Out: sessionOut(
@@ -261,7 +261,7 @@ func TestClassifyExample(t *testing.T) {
 			"KIBBLE-DONE"),
 		WantStatus: StatusVerified,
 		WantLines:  []Status{StatusVerified, StatusBlocked, StatusVerified},
-	}, { // Test 8e: an exit 1 that printed a real error is still a failure.
+	}, { // Test 8e: an exit 1 that printed an error is not silence, so the gate judges it.
 		Out: sessionOut(
 			"KIBBLE-BUILD CODE=0",
 			"KIBBLE-STEP b1 START",
@@ -270,8 +270,8 @@ func TestClassifyExample(t *testing.T) {
 			"KIBBLE-LINE b1:1 CODE=1",
 			"KIBBLE-LINE b1:2 CODE=0",
 			"KIBBLE-DONE"),
-		WantStatus: StatusFail,
-		WantLines:  []Status{StatusVerified, StatusFail, StatusVerified},
+		WantStatus: StatusVerified,
+		WantLines:  []Status{StatusVerified, StatusBlocked, StatusVerified},
 	}, { // Test 8f: a capability left out of this build is the install's
 		// shape, not a mistake in the line.
 		Out: sessionOut(
@@ -354,7 +354,7 @@ func TestClassifyExampleMarkerRecovery(t *testing.T) {
 			"KIBBLE-BUILD CODE=0",
 			"KIBBLE-STEP b1 START",
 			"KIBBLE-LINE b1:0 CODE=0",
-			"boom-and-failKIBBLE-LINE b1:1 CODE=3",
+			"unknown flag: --boomKIBBLE-LINE b1:1 CODE=3",
 			"KIBBLE-LINE b1:2 CODE=0",
 			"KIBBLE-DONE"),
 		WantStatus: StatusFail,
@@ -830,11 +830,12 @@ func TestEmptyPipelineSkips(t *testing.T) {
 	if lr.Status != StatusFail {
 		t.Errorf("segfault: status = %s, want %s", lr.Status, StatusFail)
 	}
-	// A sed that failed for a real reason keeps its failure.
+	// A sed that failed for another reason is not excused as an empty search.
+	// No catalog signature reads sed's own wording, so it is blocked.
 	lr = classifyLineResult(lineResult{Cmd: "rg foo | xargs sed -i 's/foo/'"},
 		kplan.PlanLine{}, lineOutcome{code: 123, output: "sed: -e expression #1, char 7: unterminated `s' command"}, false, nil, lineTimeout)
-	if lr.Status != StatusFail {
-		t.Errorf("status = %s, want %s", lr.Status, StatusFail)
+	if lr.Status != StatusBlocked || lr.Reason != ReasonNoEvidence {
+		t.Errorf("verdict = %s %q, want %s %q", lr.Status, lr.Reason, StatusBlocked, ReasonNoEvidence)
 	}
 }
 

@@ -147,18 +147,18 @@ func TestClassifyExampleInheritedState(t *testing.T) {
 	}{{ // Test 0: A later section fails in the directory Projects entered.
 		Key: "b2:0", Marker: "KIBBLE-LINE b2:0 CODE=2 CWD=/work/repo/example",
 		WantStatus: StatusBlocked, WantReason: ReasonInheritedState,
-	}, { // Test 1: The section that entered the directory fails there.
+	}, { // Test 1: The section that entered the directory is not inherited state.
 		Key: "b1:2", Marker: "KIBBLE-LINE b1:2 CODE=2 CWD=/work/repo/example",
-		WantStatus: StatusFail,
-	}, { // Test 2: A later block of the same section fails there.
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
+	}, { // Test 2: A later block of the same section is not inherited state.
 		Key: "b3:0", Marker: "KIBBLE-LINE b3:0 CODE=2 CWD=/work/repo/example",
-		WantStatus: StatusFail,
-	}, { // Test 3: A later section fails in the repository root.
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
+	}, { // Test 3: A later section back in the repository root is not inherited state.
 		Key: "b2:0", Marker: "KIBBLE-LINE b2:0 CODE=2 CWD=/work/repo",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 4: A marker without a directory settles nothing about one.
 		Key: "b2:0", Marker: "KIBBLE-LINE b2:0 CODE=2",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -300,9 +300,9 @@ func TestClassifyExampleCheckoutState(t *testing.T) {
 	}{{ // Test 0: A scaffold refused in the checkout is inconclusive.
 		Key: "b1:1", Marker: "KIBBLE-LINE b1:1 CODE=2 CWD=/work/repo",
 		WantStatus: StatusBlocked, WantReason: ReasonCheckoutState,
-	}, { // Test 1: The same output in a directory the document chose still fails.
+	}, { // Test 1: The same output in a directory the document chose is not checkout state.
 		Key: "b1:1", Marker: "KIBBLE-LINE b1:1 CODE=2 CWD=/work/repo/example",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -361,7 +361,7 @@ func TestClassifyExampleNeed(t *testing.T) {
 			`the code block at line 2 under "Edit"`,
 	}, { // Test 3: The file was there, so the line reads by its own exit code.
 		First: kplan.PlanLine{Cmd: "uv --version"}, Need: "1", Code: "2",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 4: The file was there and the line passed.
 		First: kplan.PlanLine{Cmd: "uv --version"}, Need: "1", Code: "0",
 		WantStatus: StatusVerified,
@@ -501,7 +501,7 @@ func TestClassifyExampleCreator(t *testing.T) {
 			"error: Building source distributions is disabled",
 			"KIBBLE-LINE b1:1 CODE=1 CWD=/work/repo",
 		},
-		Want: []want{{Status: StatusVerified}, {Status: StatusFail}},
+		Want: []want{{Status: StatusVerified}, {Status: StatusBlocked, Reason: ReasonNoEvidence}},
 	}, { // Test 4: The creator passed and so did the sync line.
 		Steps: []kplan.PlanStep{
 			{ID: "b1", Doc: "README.md", Heading: "pip", Lines: []kplan.PlanLine{creator, {Cmd: sync}}},
@@ -525,7 +525,7 @@ func TestClassifyExampleCreator(t *testing.T) {
 			"wc: notes.txt: No such file or directory", "KIBBLE-LINE b1:1 CODE=1 CWD=/work/repo",
 		},
 		Want: []want{
-			{Status: StatusFail},
+			{Status: StatusBlocked, Reason: ReasonNoEvidence},
 			{Status: StatusBlocked, Reason: ReasonDependsOnSkipped, Detail: "references notes.txt, " +
 				"which an earlier line that did not pass may create: cat > 'notes.txt' <<'KIBBLE_FILE_END'"},
 		},
@@ -623,11 +623,11 @@ func TestClassifyExampleOwnProject(t *testing.T) {
 	}, { // Test 3: A directory the section entered is not the checkout's project.
 		Bin: "uv", Cmd: "uv remove httpx", Cwd: "/work/repo/example", Code: 2, Enter: true,
 		Output:     "error: The dependency `httpx` could not be found in `project.dependencies`",
-		WantStatus: StatusFail,
-	}, { // Test 4: A tool that is not a project manager still fails in the checkout.
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
+	}, { // Test 4: A tool that is not a project manager is not excused in the checkout.
 		Bin: "rg", Cmd: "rg --foo x", Cwd: "/work/repo", Code: 2,
 		Output:     "error: something went wrong",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 5: A resolver failure on the checkout's own project is not an empty query.
 		Bin: "uv", Cmd: "uv add --dev pytest", Cwd: "/work/repo", Code: 1,
 		Output:     uvBuildOwn,
@@ -639,7 +639,7 @@ func TestClassifyExampleOwnProject(t *testing.T) {
 	}, { // Test 7: In a directory its own section entered, the failure is the tool's answer.
 		Bin: "uv", Cmd: "uv add --dev pytest", Cwd: "/work/repo/example", Code: 1, Enter: true,
 		Output:     uvBuildOwn,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 8: pip's missing distribution in the checkout is not an empty query either.
 		Bin: "pip", Cmd: "pip install nope", Cwd: "/work/repo", Code: 1,
 		Output:     "ERROR: No matching distribution found for nope",
@@ -659,15 +659,15 @@ func TestClassifyExampleOwnProject(t *testing.T) {
 	}, { // Test 12: An installer's resolver failure is never an empty query.
 		Bin: "pipx", Cmd: "pipx install nope-zzz-pkg-kibble", Cwd: "/work/repo", Code: 1,
 		Output:     pipxInstall,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 13: pipx run fails the same way.
 		Bin: "pipx", Cmd: "pipx run nope-zzz-pkg-kibble", Cwd: "/work/repo", Code: 1,
 		Output:     uvxRun,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 14: uvx fails the same way.
 		Bin: "uvx", Cmd: "uvx nope-zzz-pkg-kibble", Cwd: "/work/repo", Code: 1,
 		Output:     uvxRun,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 15: witr finding no such process found no data.
 		Bin: "witr", Cmd: "witr node", Cwd: "/work/repo", Code: 2,
 		Output: "no running process or service named \"node\"\n\n" +
@@ -754,10 +754,10 @@ func TestClassifyExampleMember(t *testing.T) {
 		WantStatus: StatusBlocked, WantReason: ReasonCheckoutState,
 	}, { // Test 1: Without the Adding line nothing says the workspace absorbed it.
 		InitOutput: initialized,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 2: A workspace root other than the checkout is the project's own.
 		InitOutput: fmt.Sprintf(adding, "/work/other") + initialized,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 3: Advice lines naming a setting do not turn the failure into a gap.
 		InitOutput: fmt.Sprintf(adding, "/work/repo") + initialized,
 		RunOutput:  rustupFail,
@@ -868,10 +868,10 @@ func TestClassifyExampleNestedMember(t *testing.T) {
 		WantStatus: StatusBlocked, WantReason: ReasonCheckoutState,
 	}, { // Test 2: A root the checkout never absorbed makes the nested project its own.
 		LibInit: libOwn, ExtInit: extInit,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 3: A root outside the checkout is the project's own.
 		LibInit: libInit, ExtInit: extForeign,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

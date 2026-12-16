@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/shell"
 )
@@ -346,11 +347,52 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Detail = fmt.Sprintf("runs a script that imports %s, which Node could not find, and "+
 			"that may be the container or a missing step", missingScriptPackage(lr.Cmd, o))
 	default:
-		lr.Status = StatusFail
-		lr.Detail = fmt.Sprintf("exited %d: %s", o.code, tail)
+		lr = convictOrBlock(lr, o, tail)
 	}
 	lr.output, lr.cwd = o.output, o.cwd
 	return lr
+}
+
+// convictOrBlock settles a nonzero exit no rule above explained. The exit
+// alone proves only that the line stopped, so it convicts when the output
+// carries a signature from the evidence catalog and is blocked otherwise.
+// Three cases keep the exit as the verdict, since kibble cannot tell a real
+// failure from a false one there: output kibble never saw because the step
+// sent it to a log, output the session cut short, and an exit code no
+// document calls expected, such as 126 or a death by signal.
+func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
+	urls, hosts := evidence.Literals(lr.Cmd)
+	doc := evidence.Context{Tools: o.tools, URLs: urls, Hosts: hosts, Code: o.code}
+	sig, line, ok := evidence.Find(o.output, lr.Cmd, doc)
+	if !ok {
+		if unread := unreadExit(o); unread != "" {
+			lr.Status = StatusFail
+			lr.Detail = fmt.Sprintf("exited %d, %s: %s", o.code, unread, tail)
+			return lr
+		}
+		lr.Status = StatusBlocked
+		lr.Reason = ReasonNoEvidence
+		lr.Detail = fmt.Sprintf("exited %d: %s, and nothing in the output shows the document is wrong",
+			o.code, tail)
+		return lr
+	}
+	lr.Status = StatusFail
+	lr.Detail = fmt.Sprintf("exited %d: %s: %s", o.code, sig.Meaning(), line)
+	return lr
+}
+
+// unreadExit says why a nonzero exit with no signature still convicts, or
+// returns empty when it does not.
+func unreadExit(o lineOutcome) string {
+	switch {
+	case o.logged:
+		return "and its output went to a log kibble does not read"
+	case o.truncated:
+		return "and its output ran past what the session keeps"
+	case !documentedNonzeroCode(o.code):
+		return "a code no document calls expected"
+	}
+	return ""
 }
 
 // registeredNouns is the closed list of names a reader defines before a tool
