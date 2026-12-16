@@ -187,6 +187,7 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 		cmd.Stdin = pr
 	}
 	out, _ := cmd.CombinedOutput()
+	dumpRun(step.Kind+"-"+name, script, out)
 	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
 		return Result{
 			Step: step, Status: StatusError, Duration: time.Since(start),

@@ -466,6 +466,7 @@ func (d *DockerRunner) runBrewInstall(ctx context.Context, step InstallStep) Res
 	cmd := exec.CommandContext(ctx, sandbox.Bin(), args...)
 	cmd.Cancel = sandbox.RemoveFunc(cmd, name)
 	out, _ := cmd.CombinedOutput()
+	dumpRun(step.Kind+"-"+name, script, out)
 	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
 		return Result{
 			Step: step, Status: StatusError, Duration: time.Since(start),
