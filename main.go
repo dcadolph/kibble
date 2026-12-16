@@ -237,6 +237,18 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 	for _, p := range paths {
 		repo := repoName(p)
 		md, name, err := readREADME(p)
+		if err != nil && rstReadme(p) != "" {
+			// sops keeps its README as README.rst. Calling that an error said
+			// the repository had no README, which is false: it has one kibble
+			// cannot read, and the honest verdict is a skip that names it.
+			problems = append(problems, Result{
+				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
+				Status: StatusSkipped,
+				Detail: rstReadme(p) + " is reStructuredText, which kibble does not read: " +
+					"only Markdown documents are checked",
+			})
+			continue
+		}
 		if err != nil {
 			problems = append(problems, Result{
 				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
@@ -675,6 +687,23 @@ func readREADME(dir string) (string, string, error) {
 		return string(b), filepath.ToSlash(rel), nil
 	}
 	return "", "", fmt.Errorf("no README found")
+}
+
+// rstReadme returns the name of a reStructuredText README at the root of dir,
+// or in one of the fallback directories, and empty when there is none.
+func rstReadme(dir string) string {
+	for _, sub := range append([]string{""}, readmeFallbackDirs...) {
+		entries, err := os.ReadDir(filepath.Join(dir, sub))
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.EqualFold(e.Name(), "readme.rst") {
+				return filepath.ToSlash(filepath.Join(sub, e.Name()))
+			}
+		}
+	}
+	return ""
 }
 
 // findReadmeName lists dir and returns the real name of the first file that

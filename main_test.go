@@ -244,6 +244,9 @@ func TestCollectProblems(t *testing.T) {
 	writeRepoFile(t, badCfg, "README.md", readme)
 	writeRepoFile(t, badCfg, ".kibble.yml", "version: 1\nexamples:\n  steps: [ unbalanced\n")
 
+	rst := t.TempDir()
+	writeRepoFile(t, rst, "README.rst", "sops\n====\n\nInstall it::\n\n    go install example.com/sops@latest\n")
+
 	tests := []struct {
 		Dir            string
 		WantStatuses   []Status
@@ -259,6 +262,9 @@ func TestCollectProblems(t *testing.T) {
 		Dir:          badCfg,
 		WantStatuses: []Status{StatusError}, WantDetail: "bad .kibble.yml",
 		WantReadmeName: "README.md",
+	}, { // Test 4: a README kibble cannot read is named in a skip, not reported
+		// as missing. sops keeps its README as README.rst.
+		Dir: rst, WantStatuses: []Status{StatusSkipped}, WantDetail: "README.rst is reStructuredText",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -274,8 +280,12 @@ func TestCollectProblems(t *testing.T) {
 			if test.WantDetail != "" && !strings.Contains(problems[0].Detail, test.WantDetail) {
 				t.Errorf("detail %q does not contain %q", problems[0].Detail, test.WantDetail)
 			}
-			if anyFail(problems, false) != (len(test.WantStatuses) > 0) {
-				t.Errorf("anyFail = %v, want %v", anyFail(problems, false), len(test.WantStatuses) > 0)
+			wantFail := false
+			for _, st := range test.WantStatuses {
+				wantFail = wantFail || st != StatusSkipped
+			}
+			if anyFail(problems, false) != wantFail {
+				t.Errorf("anyFail = %v, want %v", anyFail(problems, false), wantFail)
 			}
 			if test.WantReadmeName == "" {
 				return
