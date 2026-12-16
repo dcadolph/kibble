@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dcadolph/kibble/internal/evidence"
 )
 
 // Reading a step's container output into a verdict, and pulling the one line
@@ -91,8 +93,7 @@ func classify(step InstallStep, out string, dur time.Duration) Result {
 		res.Status = StatusTimeout
 		res.Detail = fmt.Sprintf("exceeded timeout after %s", dur.Round(time.Second))
 	case buildCode != 0:
-		res.Status = StatusFail
-		res.Detail = buildFailLine(tail)
+		res = convictBuild(res, step, tail, buildCode)
 	case noBin:
 		res.Status = StatusRan
 		res.Detail = "recipe exited 0 but produced no binary to smoke-test"
@@ -130,6 +131,39 @@ func classify(step InstallStep, out string, dur time.Duration) Result {
 		res.Status = StatusBuilt
 		res.Detail = fmt.Sprintf("binary built but smoke exit=%d", smokeCode)
 	}
+	return res
+}
+
+// convictBuild settles an install recipe that exited nonzero. Like a
+// documented line, the exit alone proves only that the recipe stopped, so it
+// convicts when the output carries a signature from the evidence catalog and
+// is blocked otherwise. A recipe that stopped on a prompt or a terminal check
+// carries none. An exit code no document calls expected, such as 126 or a
+// death by signal, keeps the exit as the verdict, since kibble cannot tell a
+// real failure from a false one there.
+func convictBuild(res Result, step InstallStep, tail []string, code int) Result {
+	cmd := strings.Join(append([]string{step.Raw}, step.Block...), "\n")
+	urls, hosts := evidence.Literals(cmd)
+	doc := evidence.Context{URLs: urls, Hosts: hosts, Code: code}
+	if step.Binary != "" {
+		doc.Tools = []string{step.Binary}
+	}
+	sig, line, ok := evidence.Find(strings.Join(tail, "\n"), cmd, doc)
+	if !ok && !documentedNonzeroCode(code) {
+		res.Status = StatusFail
+		res.Detail = fmt.Sprintf("the install exited %d, a code no document calls expected: %s",
+			code, buildFailLine(tail))
+		return res
+	}
+	if !ok {
+		res.Status = StatusBlocked
+		res.Reason = ReasonNoEvidence
+		res.Detail = fmt.Sprintf("the install exited %d: %s, and nothing in the output shows "+
+			"the document is wrong", code, buildFailLine(tail))
+		return res
+	}
+	res.Status = StatusFail
+	res.Detail = sig.Meaning() + ": " + line
 	return res
 }
 
@@ -213,7 +247,10 @@ var reWrapperSummary = regexp.MustCompile(
 		// cargo prints this after the compiler has already said what broke, and
 		// it is the last line, so a tail-first reader hands it back as the
 		// explanation. mise's install reported exactly this and nothing else.
-		`^warning: build failed, waiting for other jobs`)
+		`^warning: build failed, waiting for other jobs|` +
+		// Rust ends every panic on this hint, below the message that says what
+		// went wrong. genact's broken pipe was reported as the hint.
+		"^note: run with `RUST_BACKTRACE=")
 
 // reUsageHeading matches the banner a tool prints above its own usage screen
 // when it rejects an argument.

@@ -39,8 +39,9 @@ func TestClassify(t *testing.T) {
 		In:         "BUILDCODE=124\ngo: downloading github.com/pkg/errors v0.9.1\n",
 		WantStatus: StatusTimeout,
 	}, { // Test 3: build failed with a compile error.
-		In:         "BUILDCODE=1\npkg/foo/bar.go:10: undefined: Baz\n",
-		WantStatus: StatusFail, WantDetail: "undefined: Baz",
+		In:         "BUILDCODE=1\n# example.com/tool/pkg/foo\npkg/foo/bar.go:10:2: undefined: Baz\n",
+		WantStatus: StatusFail,
+		WantDetail: "the code the docs build does not compile: pkg/foo/bar.go:10:2: undefined: Baz",
 	}, { // Test 4: no marker at all is kibble's own error, not a doc failure.
 		In:         "docker: Error response from daemon: pull access denied\n",
 		WantStatus: StatusError, WantDetail: "kibble could not run the step",
@@ -947,8 +948,8 @@ func TestClassifyStripsANSI(t *testing.T) {
 	t.Parallel()
 	out := "BUILDCODE=1\n\x1b[1;31mfatal:\x1b[0m repository not found\n"
 	res := classify(InstallStep{Kind: "git-clone"}, out, 0)
-	if res.Status != StatusFail {
-		t.Fatalf("status = %s, want %s", res.Status, StatusFail)
+	if res.Status != StatusBlocked {
+		t.Fatalf("status = %s, want %s", res.Status, StatusBlocked)
 	}
 	if strings.Contains(res.Detail, "\x1b") {
 		t.Errorf("detail carries escapes: %q", res.Detail)
