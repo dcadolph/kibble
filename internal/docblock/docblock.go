@@ -9,6 +9,7 @@
 package docblock
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 
@@ -169,6 +170,9 @@ func CodeBlocks(markdown string) []Block {
 				}
 			}
 			b.Lines = strings.Split(BlockText(node, src), "\n")
+			if backtickFence(node, src) && transcript(b.Lines) {
+				b.Lines = nil
+			}
 			b.Line = BlockLine(node, src)
 		case *ast.CodeBlock:
 			lead = ""
@@ -367,6 +371,51 @@ func continues(s string) bool {
 		n++
 	}
 	return n%2 == 1
+}
+
+// backtickFence reports whether a fenced block opens with backticks. A run of
+// tildes is also a reStructuredText section underline, and a page read as
+// markdown opens a false fence on one: flask's installation page arrives as
+// tilde blocks that start on prose and hold its prompted install commands.
+func backtickFence(node *ast.FencedCodeBlock, src []byte) bool {
+	if node.Lines().Len() == 0 {
+		return false
+	}
+	start := node.Lines().At(0).Start
+	if start == 0 {
+		return false
+	}
+	from := bytes.LastIndexByte(src[:start-1], '\n') + 1
+	return bytes.HasPrefix(bytes.TrimLeft(src[from:start-1], " \t"), []byte("```"))
+}
+
+// transcript reports whether a fenced block shows a session that already ran
+// rather than asking the reader to run anything: its first line is output,
+// neither a prompted command nor a comment, and a prompted line follows.
+// kibble's own README shows its report this way, opening on the repository
+// name with the failing command echoed under it after a "$ ", and running
+// that echo as an instruction tested a line the document only quotes. Such a
+// block keeps no lines. An indented block is left alone: a reStructuredText
+// page read as markdown arrives as one indented block that opens on prose
+// and still holds the page's prompted commands.
+func transcript(raw []string) bool {
+	first := ""
+	for _, l := range raw {
+		if t := strings.TrimSpace(l); t != "" {
+			first = t
+			break
+		}
+	}
+	if first == "" || strings.HasPrefix(first, "$ ") || strings.HasPrefix(first, "#") ||
+		strings.HasPrefix(first, "//") {
+		return false
+	}
+	for _, l := range raw {
+		if strings.HasPrefix(strings.TrimSpace(l), "$ ") {
+			return true
+		}
+	}
+	return false
 }
 
 // PrepareLines normalizes a block's raw lines: prompt-style blocks keep only
