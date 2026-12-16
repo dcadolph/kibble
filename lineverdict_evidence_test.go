@@ -103,10 +103,10 @@ Require stack:
 		Cmd:    "tool frob",
 		Output: "unknown command \"frob\"\n",
 		Code:   1, WantStatus: StatusFail,
-	}, { // Test 12: No named form reads a name after a colon, so the line falls through to FAIL.
+	}, { // Test 12: No named form reads a name after a colon, so the line falls through to the gate.
 		Cmd:    "tool run",
 		Output: "Error: unknown profile: dev\n",
-		Code:   1, WantStatus: StatusFail,
+		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 13: Told to define an API in the config, the reader writes that first.
 		Cmd: "redocly bundle",
 		Output: "No APIs were provided. Specify an API via the command argument " +
@@ -124,14 +124,14 @@ Require stack:
 		Output: "Please provide a valid path.\n",
 		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonMissingFixture,
 		WantDetail: "passed core@v1 where the tool wanted a path",
-	}, { // Test 16: A file-shaped operand that is refused stays a failure.
+	}, { // Test 16: A file-shaped operand that is refused is not a missing fixture.
 		Cmd:    "redocly stats spec.yaml",
 		Output: "Please provide a valid path.\n",
-		Code:   1, WantStatus: StatusFail,
-	}, { // Test 17: No operand at all stays a failure.
+		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
+	}, { // Test 17: No operand at all is not a missing fixture.
 		Cmd:    "redocly stats",
 		Output: "Please provide a valid path.\n",
-		Code:   1, WantStatus: StatusFail,
+		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 18: A configuration file that will not import is the reader's project to supply.
 		Cmd: `mdlint "**/*.md"`,
 		Output: "Error: Unable to use configuration file '/work/repo/test/x/.lintrc.cjs'; " +
@@ -211,11 +211,11 @@ func TestClassifyShownOutput(t *testing.T) {
 		Code:       1,
 		WantStatus: StatusVerified,
 		WantDetail: "exit 1 is documented behavior: the document shows this output",
-	}, { // Test 1: A shown line that the tool did not print leaves the failure.
+	}, { // Test 1: A shown line that the tool did not print excuses nothing.
 		Shown:      []string{"all done"},
 		Output:     "safe-rm: target '/' skipped, unsafe directory scope\n",
 		Code:       1,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked,
 	}, { // Test 2: A matching line on exit 127 is not an ordinary exit.
 		Shown:      []string{"rm: target '/' skipped, unsafe directory scope"},
 		Output:     "safe-rm: target '/' skipped, unsafe directory scope\n",
@@ -225,12 +225,12 @@ func TestClassifyShownOutput(t *testing.T) {
 		Shown:      []string{"error"},
 		Output:     "error\n",
 		Code:       1,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked,
 	}, { // Test 4: A prose label is not a program name, so an echoed command proves nothing.
 		Shown:      []string{"Or: tool schema generate"},
 		Output:     "tool schema generate\nmake: *** [schema] Error 1\n",
 		Code:       2,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

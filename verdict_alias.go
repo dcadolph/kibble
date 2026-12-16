@@ -33,6 +33,7 @@ const (
 	ReasonMissingFixture     = verdict.ReasonMissingFixture
 	ReasonNeedsCredentials   = verdict.ReasonNeedsCredentials
 	ReasonNoDataExpected     = verdict.ReasonNoDataExpected
+	ReasonNoEvidence         = verdict.ReasonNoEvidence
 	ReasonNoInstallRoute     = verdict.ReasonNoInstallRoute
 	ReasonNoOutputNonzero    = verdict.ReasonNoOutputNonzero
 	ReasonNotExecuted        = verdict.ReasonNotExecuted

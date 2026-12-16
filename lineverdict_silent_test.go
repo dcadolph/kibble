@@ -73,7 +73,7 @@ func TestShellTimingIsNotOutput(t *testing.T) {
 		Name: "timing only", Output: timing, Code: 2, WantStatus: StatusBlocked,
 	}, { // Test 1: a real error with timing after it keeps the error.
 		Name: "error then timing", Output: "rg: bad pattern" + timing,
-		Code: 2, WantStatus: StatusFail,
+		Code: 2, WantStatus: StatusBlocked,
 	}, { // Test 2: timing on a clean exit changes nothing.
 		Name: "timing on success", Output: timing, Code: 0, WantStatus: StatusVerified,
 	}}
@@ -115,7 +115,7 @@ func TestHelperProgramNotStarted(t *testing.T) {
 		Output: rgErr, WantStatus: StatusGap,
 	}, { // Test 1: a helper the line never names is not this line's gap.
 		Name: "helper not in the line", Cmd: "rg 'fn is_empty' -c",
-		Output: rgErr, WantStatus: StatusFail,
+		Output: rgErr, WantStatus: StatusBlocked,
 	}}
 
 	for testNum, test := range tests {

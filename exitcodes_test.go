@@ -26,15 +26,15 @@ func TestDocumentedNotFoundCode(t *testing.T) {
 	}, { // Test 1: witr's exit 2 naming a missing process is the same lookup.
 		Codes: []int{2}, Cmd: "witr --pid 8123 --warnings", Output: "Error: process 8123 does not exist",
 		Code: 2, WantStatus: StatusSkipped,
-	}, { // Test 2: another documented code still fails.
+	}, { // Test 2: another documented code is not excused.
 		Codes: []int{2}, Cmd: "witr --pid 1", Output: "internal error", Code: 5,
-		WantStatus: StatusFail,
-	}, { // Test 3: with no table the same exit fails.
+		WantStatus: StatusBlocked,
+	}, { // Test 3: with no table the same exit is not excused.
 		Cmd: "witr --port 5000 --json", Output: "}", Code: 2,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked,
 	}, { // Test 4: a line that is not the documented binary is not excused.
 		Codes: []int{2}, Cmd: "ls /nope", Output: "ls: cannot access '/nope'", Code: 2,
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

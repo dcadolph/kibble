@@ -68,6 +68,8 @@ type lineOutcome struct {
 	// toolGone marks a line after which the documented binary it ran failed
 	// its `--version` probe, though the probe passed when the session began.
 	toolGone bool
+	// tools holds the documented binaries the session installs.
+	tools []string
 }
 
 // sessionRepoDir is the directory every document's shell starts in.
@@ -354,6 +356,7 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 					o.notFound = slices.Contains(plan.NotFoundCodes, o.code)
 				}
 				o.member = members[o.cwd]
+				o.tools = plan.Binaries
 				recordMembers(members, o)
 				lr = classifyLineResult(lr, l, o, wrapped[key], documented, lineBudget)
 			}

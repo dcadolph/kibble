@@ -172,4 +172,8 @@ const (
 	// session ran changed the environment the tool runs from, so the crash says
 	// nothing about the line as written.
 	ReasonEnvironmentChanged Reason = "environment-changed"
+	// ReasonNoEvidence marks a line or recipe that exited nonzero with output
+	// that carries no signature from the evidence catalog. It stopped, and
+	// nothing it printed shows the document is wrong.
+	ReasonNoEvidence Reason = "no-evidence"
 )

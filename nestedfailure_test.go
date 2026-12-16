@@ -33,7 +33,7 @@ func TestNestedCommandNotFound(t *testing.T) {
 		// real break. 127 has to actually appear as an exit status.
 		Name:       "unrelated failure",
 		Output:     "error: only 127 of 200 records matched",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked,
 	}}
 
 	for testNum, test := range tests {

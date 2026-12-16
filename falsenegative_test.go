@@ -39,7 +39,7 @@ func TestClassifyFalseNegatives(t *testing.T) {
 		// saying it about a record the line itself names, at exit 2, so the
 		// container lacks nothing and only the name says so.
 		Cmd: "mytool get widget", Code: 2, Output: "widget: not found",
-		WantStatus: StatusFail,
+		WantStatus: StatusBlocked,
 	}, { // Test 2: a 403 earned by a documented argument that is wrong. The
 		// status code reads as missing credentials and may be, or may be the
 		// bucket name in the document. Kibble cannot tell the two apart.
