@@ -36,11 +36,11 @@ type InstallStep struct {
 	// Block is the install recipe for a git-clone step: the clone line and the
 	// lines that follow it in the same code block, such as cd and make.
 	Block []string
-	// Taps are the owner/name tap repositories the document tells the reader
-	// to add before installing, for brew steps. A bare formula missing from
-	// core can legitimately live in one of these, so a documented tap keeps a
-	// missing name from being convicted.
-	Taps []string
+	// Taps are the taps the document tells the reader to add before
+	// installing, for brew steps. A bare formula missing from core can
+	// legitimately live in one of these, so a documented tap keeps a missing
+	// name from being convicted.
+	Taps []Tap
 	// plan is the example plan attached to an example step.
 	plan *kplan.Plan
 	// dir is the local repo path an example step streams into its session.
@@ -96,9 +96,10 @@ var (
 	// capture the target, since flags sit between the subcommand and the URL
 	// and the first token is often one of them. cloneTarget reads the target.
 	reGitClone = regexp.MustCompile(`\bgit\s+clone\b`)
-	// reBrewTap matches a `brew tap owner/name` invocation, so a formula
-	// documented to come from a tapped repository is not called missing.
-	reBrewTap = regexp.MustCompile(`\bbrew\s+tap\s+([\w.-]+/[\w.-]+)`)
+	// reBrewTap matches a `brew tap owner/name` invocation and the URL that may
+	// follow it, so a formula documented to come from a tapped repository is
+	// not called missing.
+	reBrewTap = regexp.MustCompile(`\bbrew\s+tap\s+([\w.-]+/[\w.-]+)(?:\s+(\S+))?`)
 	// reScriptInstall matches a piped shell installer such as `curl -sSf URL | sh`
 	// or `sh -c "$(curl URL)"`. kibble records it but does not run it, since
 	// executing an arbitrary remote script is a risk a docs check should not take.
@@ -191,14 +192,14 @@ func extractorFor(owned repoNames, rc releaseContext) Extractor {
 	return ExtractorFunc(func(repo, markdown string) []InstallStep {
 		seen := map[string]bool{}
 		var steps []InstallStep
-		var taps []string
+		var taps []Tap
 		tapSeen := map[string]bool{}
 		blocks := docblock.CodeBlocks(markdown)
 		for bi, block := range blocks {
 			for i, line := range block.Lines {
 				if m := reBrewTap.FindStringSubmatch(line); m != nil && !tapSeen[m[1]] {
 					tapSeen[m[1]] = true
-					taps = append(taps, m[1])
+					taps = append(taps, newTap(m[1], m[2]))
 				}
 				s, key, ok := classifyLine(repo, line)
 				if !ok {
@@ -1179,4 +1180,30 @@ func assetStem(asset string) string {
 		}
 	}
 	return asset
+}
+
+// Tap is a Homebrew tap a document adds, and the GitHub repository that holds
+// its formulas.
+type Tap struct {
+	// Name is the tap as the document names it, owner/name.
+	Name string
+	// Repo is the owner/repository on GitHub that holds the tap's formulas.
+	Repo string
+}
+
+// newTap returns the tap named name. Homebrew reads owner/name from the
+// repository owner/homebrew-name, unless the document gives the tap's URL:
+// ani-cli taps pystardust/ani-cli from github.com/pystardust/ani-cli.git,
+// whose formula lives in that repository and nowhere else. A URL off GitHub
+// cannot be checked, so it leaves the default repository in place.
+func newTap(name, url string) Tap {
+	t := Tap{Name: name}
+	if repo := githubRepo(httpRemote(url)); repo != "" {
+		t.Repo = repo
+		return t
+	}
+	if owner, tap, ok := strings.Cut(name, "/"); ok {
+		t.Repo = owner + "/homebrew-" + strings.TrimPrefix(tap, "homebrew-")
+	}
+	return t
 }

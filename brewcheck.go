@@ -84,7 +84,8 @@ func checkBrew(step InstallStep, fetch Fetcher) Result {
 			fmt.Sprintf("https://formulae.brew.sh/api/cask/%s.json", target),
 		}
 	case 3:
-		base := fmt.Sprintf("https://raw.githubusercontent.com/%s/homebrew-%s/HEAD", parts[0], parts[1])
+		base := fmt.Sprintf("https://raw.githubusercontent.com/%s/HEAD",
+			tapRepo(parts[0]+"/"+parts[1], step.Taps))
 		urls = []string{
 			fmt.Sprintf("%s/Formula/%s.rb", base, parts[2]),
 			fmt.Sprintf("%s/Casks/%s.rb", base, parts[2]),
@@ -139,13 +140,12 @@ func checkBrew(step InstallStep, fetch Fetcher) Result {
 // nameInTaps reports whether a bare name resolves to a formula, cask, or alias
 // in any of the documented taps. Only a definitive 2xx counts, so a network
 // error leaves the name unresolved rather than falsely present.
-func nameInTaps(name string, taps []string, fetch Fetcher) bool {
+func nameInTaps(name string, taps []Tap, fetch Fetcher) bool {
 	for _, tap := range taps {
-		parts := strings.SplitN(tap, "/", 2)
-		if len(parts) != 2 {
+		if tap.Repo == "" {
 			continue
 		}
-		base := fmt.Sprintf("https://raw.githubusercontent.com/%s/homebrew-%s/HEAD", parts[0], parts[1])
+		base := fmt.Sprintf("https://raw.githubusercontent.com/%s/HEAD", tap.Repo)
 		for _, u := range []string{
 			fmt.Sprintf("%s/Formula/%s.rb", base, name),
 			fmt.Sprintf("%s/Casks/%s.rb", base, name),
@@ -158,4 +158,15 @@ func nameInTaps(name string, taps []string, fetch Fetcher) bool {
 		}
 	}
 	return false
+}
+
+// tapRepo returns the GitHub repository holding the formulas of the tap name:
+// the one a documented tap gives, or Homebrew's default owner/homebrew-name.
+func tapRepo(name string, taps []Tap) string {
+	for _, t := range taps {
+		if strings.EqualFold(t.Name, name) && t.Repo != "" {
+			return t.Repo
+		}
+	}
+	return newTap(name, "").Repo
 }

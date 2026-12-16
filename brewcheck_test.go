@@ -14,7 +14,7 @@ func TestCheckBrew(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		Target     string
-		Taps       []string
+		Taps       []Tap
 		Codes      map[string]int
 		Err        error
 		WantStatus Status
@@ -71,7 +71,7 @@ func TestCheckBrew(t *testing.T) {
 	}, { // Test 2d: a bare formula missing from core but present in a documented
 		// tap is EXISTS, not a false failure.
 		Target: "widget",
-		Taps:   []string{"acme/tools"},
+		Taps:   []Tap{newTap("acme/tools", "")},
 		Codes: map[string]int{
 			"raw.githubusercontent.com/acme/homebrew-tools/HEAD/Formula/widget.rb": 200,
 		},
@@ -80,9 +80,36 @@ func TestCheckBrew(t *testing.T) {
 	}, { // Test 2e: a bare formula missing from core and from every documented
 		// tap is broken.
 		Target:     "widget",
-		Taps:       []string{"acme/tools"},
+		Taps:       []Tap{newTap("acme/tools", "")},
 		Codes:      map[string]int{},
 		WantStatus: StatusFail,
+	}, { // Test 2f: a tap added from its own URL holds its formulas there, not
+		// in owner/homebrew-name. ani-cli taps pystardust/ani-cli from
+		// github.com/pystardust/ani-cli.git, and its formula is found.
+		Target: "ani-cli",
+		Taps: []Tap{newTap("pystardust/ani-cli",
+			"https://github.com/pystardust/ani-cli.git")},
+		Codes: map[string]int{
+			"raw.githubusercontent.com/pystardust/ani-cli/HEAD/Formula/ani-cli.rb": 200,
+		},
+		WantStatus: StatusExists,
+		WantURL:    "pystardust/ani-cli/HEAD",
+	}, { // Test 2g: the same tap without its URL is looked up in the default
+		// repository, where the formula is not.
+		Target: "ani-cli",
+		Taps:   []Tap{newTap("pystardust/ani-cli", "")},
+		Codes: map[string]int{
+			"raw.githubusercontent.com/pystardust/ani-cli/HEAD/Formula/ani-cli.rb": 200,
+		},
+		WantStatus: StatusFail,
+	}, { // Test 2h: a formula named through the tap reads the documented URL too.
+		Target: "pystardust/ani-cli/ani-cli",
+		Taps: []Tap{newTap("pystardust/ani-cli",
+			"https://github.com/pystardust/ani-cli.git")},
+		Codes: map[string]int{
+			"raw.githubusercontent.com/pystardust/ani-cli/HEAD/Formula/ani-cli.rb": 200,
+		},
+		WantStatus: StatusExists,
 	}, { // Test 2b: a cask-only tap is found under Casks.
 		Target: "example/toolbox/mytool",
 		Codes: map[string]int{
