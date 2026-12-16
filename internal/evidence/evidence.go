@@ -1,0 +1,361 @@
+// Package evidence holds the closed catalog of output signatures that show a
+// document is wrong. A documented line or recipe that exits nonzero proves
+// only that it stopped. It convicts the document when its output carries one
+// of these signatures, and otherwise it is blocked: kibble ran it and nothing
+// shows the document is at fault. Every signature here is tied to a real
+// documentation bug, and a new one needs a case of its own before it goes in.
+package evidence
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Signature names one kind of output that shows a document is wrong.
+type Signature string
+
+const (
+	// UnknownFlag means the tool rejected a flag the document passes.
+	UnknownFlag Signature = "unknown-flag"
+	// UnknownCommand means the tool rejected a subcommand the document runs.
+	UnknownCommand Signature = "unknown-command"
+	// InvalidValue means the tool rejected the value the document gives a flag.
+	InvalidValue Signature = "invalid-value"
+	// ConflictingFlags means the tool refused two settings the document combines.
+	ConflictingFlags Signature = "conflicting-flags"
+	// UsageRejected means the tool refused the arguments the document passes.
+	UsageRejected Signature = "usage-rejected"
+	// MissingModule means a program could not import a module it needs.
+	MissingModule Signature = "missing-module"
+	// Loader means the dynamic loader could not start a binary the document built.
+	Loader Signature = "loader"
+	// MissingTool means a documented step needs a program the document never installs.
+	MissingTool Signature = "missing-tool"
+	// NotFoundURL means a URL the document wrote answered 404 or 410.
+	NotFoundURL Signature = "not-found-url"
+	// DNSTypo means a host the document wrote does not resolve.
+	DNSTypo Signature = "dns-typo"
+	// WrongArchiveFormat means a download the document unpacks is not the
+	// format the document unpacks it as.
+	WrongArchiveFormat Signature = "wrong-archive-format"
+	// DocumentedInputRejected means the tool could not parse a file the
+	// document names on the line.
+	DocumentedInputRejected Signature = "documented-input-rejected"
+	// BuildError means code the document builds does not compile.
+	BuildError Signature = "build-error"
+	// Crash means a program died with a traceback or a panic.
+	Crash Signature = "crash"
+)
+
+// meanings holds each signature's plain-words reading for a verdict detail.
+var meanings = map[Signature]string{
+	UnknownFlag:             "the docs pass a flag the tool does not define",
+	UnknownCommand:          "the docs run a subcommand the tool does not have",
+	InvalidValue:            "the docs give a flag a value the tool does not accept",
+	ConflictingFlags:        "the docs combine settings the tool refuses together",
+	UsageRejected:           "the tool refused the arguments the docs pass",
+	MissingModule:           "a module the program needs is not installed",
+	Loader:                  "the binary cannot start because a library it links is missing",
+	MissingTool:             "a step needs a program the docs never install",
+	NotFoundURL:             "a URL the docs give does not exist",
+	DNSTypo:                 "a host the docs give does not resolve",
+	WrongArchiveFormat:      "the download is not the archive format the docs unpack",
+	DocumentedInputRejected: "the tool could not parse a file the docs name",
+	BuildError:              "the code the docs build does not compile",
+	Crash:                   "the program crashed",
+}
+
+// Meaning returns the signature's reading in plain words, or empty for a
+// name outside the catalog.
+func (s Signature) Meaning() string {
+	return meanings[s]
+}
+
+// Context carries what the document says about the line, which some
+// signatures need before the output can convict it.
+type Context struct {
+	// Tool is the documented tool's command name.
+	Tool string
+	// URLs are the URLs the line writes literally, with any holding a
+	// placeholder already left out.
+	URLs []string
+	// Hosts are the host names the line writes literally, with any holding a
+	// placeholder already left out.
+	Hosts []string
+	// TimedOut reports that kibble's own timeout ended the run.
+	TimedOut bool
+}
+
+// finder reports the line of output that convicts under one signature, if any.
+type finder func(lines []string, cmd string, doc Context) (string, bool)
+
+// catalog lists every signature with its finder, the more specific first, so
+// a traceback that ends on a missing module reads as the missing module.
+var catalog = []struct {
+	Sig  Signature
+	Find finder
+}{
+	{Loader, wording(reLoader)},
+	{MissingModule, wording(reMissingModule)},
+	{UnknownFlag, wording(reUnknownFlag)},
+	{UnknownCommand, wording(reUnknownCommand)},
+	{InvalidValue, wording(reInvalidValue)},
+	{ConflictingFlags, wording(reConflictingFlags)},
+	{UsageRejected, wording(reUsageRejected)},
+	{MissingTool, missingTool},
+	{NotFoundURL, notFoundURL},
+	{DNSTypo, dnsTypo},
+	{WrongArchiveFormat, wrongArchive},
+	{DocumentedInputRejected, inputRejected},
+	{BuildError, buildError},
+	{Crash, crash},
+}
+
+// Find reports the first signature in the catalog that the output carries,
+// with the line that matched. The output is everything the line or recipe
+// printed, cmd is what the document wrote, and doc carries what the gate
+// knows about it. Without a match, nothing shows the document is wrong.
+func Find(output, cmd string, doc Context) (Signature, string, bool) {
+	lines := strings.Split(output, "\n")
+	for _, c := range catalog {
+		if line, ok := c.Find(lines, cmd, doc); ok {
+			return c.Sig, strings.TrimSpace(line), true
+		}
+	}
+	return "", "", false
+}
+
+var (
+	// reLoader matches the dynamic loader refusing to start a binary.
+	reLoader = regexp.MustCompile(`error while loading shared libraries|Library not loaded`)
+	// reMissingModule matches Python and Node failing to import a module.
+	reMissingModule = regexp.MustCompile(`(ModuleNotFoundError|ImportError): No module named ` +
+		`|Cannot find module '`)
+	// reUnknownFlag matches the ways argument parsers reject a flag: Go's flag
+	// package, cobra, clap, argparse, click, getopt_long, and miller.
+	reUnknownFlag = regexp.MustCompile(`flag provided but not defined|unknown (shorthand )?flag` +
+		`|unexpected argument|unrecognized (option|arguments)|no such option` +
+		`|option "?-[\w-]+"? not recognized`)
+	// reUnknownCommand matches a tool rejecting a subcommand.
+	reUnknownCommand = regexp.MustCompile(`(?i)no such command|unknown command` +
+		`|is not a [\w.-]+ command`)
+	// reInvalidValue matches a parser rejecting a flag's value.
+	reInvalidValue = regexp.MustCompile(`invalid value .* for flag|allowed values are`)
+	// reConflictingFlags matches a tool refusing two settings together.
+	reConflictingFlags = regexp.MustCompile(`are both set`)
+	// reUsageRejected matches a parser or shell refusing the argument count.
+	reUsageRejected = regexp.MustCompile(`the following arguments are required` +
+		`|requires at least \d+ arg|missing required (argument|flag|option)|: too many arguments` +
+		`|accepts \d+ arg\(s\), received \d+`)
+)
+
+// wording returns a finder that convicts on any line rx matches.
+func wording(rx *regexp.Regexp) finder {
+	return func(lines []string, _ string, _ Context) (string, bool) {
+		return firstMatch(lines, rx)
+	}
+}
+
+// firstMatch returns the first line rx matches.
+func firstMatch(lines []string, rx *regexp.Regexp) (string, bool) {
+	for _, l := range lines {
+		if rx.MatchString(l) {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+// reMissingTool matches a program reporting that another program it runs is
+// absent, capturing that program's name.
+var reMissingTool = regexp.MustCompile("failed to run `([^`\\s]+)[^`]*`" +
+	"|The `([^`]+)` binary is not available" +
+	`|(?:^|: )([\w.+-]+): command not found`)
+
+// missingTool convicts when a step runs a program the document never
+// installs. A missing documented tool itself is not this: that is the
+// container lacking what the reader installs first.
+func missingTool(lines []string, _ string, doc Context) (string, bool) {
+	for _, l := range lines {
+		m := reMissingTool.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		name := m[1] + m[2] + m[3]
+		if doc.Tool != "" && name == doc.Tool {
+			continue
+		}
+		return l, true
+	}
+	return "", false
+}
+
+// reNotFound matches curl and wget reporting a 404 or 410.
+var reNotFound = regexp.MustCompile(`returned error: (404|410)\b|ERROR (404|410):`)
+
+// notFoundURL convicts on a 404 or 410 only when the line wrote a URL
+// literally. A URL assembled out of sight, by a script the line fetched,
+// is not one the document wrote.
+func notFoundURL(lines []string, _ string, doc Context) (string, bool) {
+	if len(doc.URLs) == 0 {
+		return "", false
+	}
+	return firstMatch(lines, reNotFound)
+}
+
+var (
+	// reDNSFail matches a resolver saying a name does not exist, capturing
+	// the name when the message gives one.
+	reDNSFail = regexp.MustCompile(`Could not resolve host: (\S+)` +
+		`|lookup (\S+?)(?: on \S+)?: no such host` +
+		`|getaddrinfo ENOTFOUND (\S+)|failed to lookup address information|Name or service not known`)
+	// reDNSDown matches a resolver that could not be reached at all, which
+	// says nothing about the name.
+	reDNSDown = regexp.MustCompile(`Temporary failure in name resolution`)
+)
+
+// dnsTypo convicts when a host the document wrote does not resolve. The host
+// must be literal and contain a dot, so a placeholder such as EXTERNAL_IP
+// never convicts, and when the message names the host it must be one the
+// document wrote.
+func dnsTypo(lines []string, _ string, doc Context) (string, bool) {
+	dotted := slices.IndexFunc(doc.Hosts, func(h string) bool { return strings.Contains(h, ".") })
+	if dotted < 0 {
+		return "", false
+	}
+	if _, down := firstMatch(lines, reDNSDown); down {
+		return "", false
+	}
+	for _, l := range lines {
+		m := reDNSFail.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		named := m[1] + m[2] + m[3]
+		if named == "" || (strings.Contains(named, ".") && slices.Contains(doc.Hosts, named)) {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+var (
+	// reArchiveFormat matches gzip, tar, xz, bzip2, and unzip refusing input
+	// that is not their format.
+	reArchiveFormat = regexp.MustCompile(`not in gzip format|has more than one entry` +
+		`|does not look like a tar archive|End-of-central-directory signature not found` +
+		`|File format not recognized|is not a bzip2 file`)
+	// reFetchUnpack matches a line that downloads and unpacks in one go.
+	reFetchUnpack = regexp.MustCompile(`\b(curl|wget)\b.*\b(tar|unzip|gunzip|bsdtar)\b`)
+)
+
+// wrongArchive convicts when the line downloads an archive and unpacks it as
+// a format it is not.
+func wrongArchive(lines []string, cmd string, _ Context) (string, bool) {
+	if !reFetchUnpack.MatchString(cmd) {
+		return "", false
+	}
+	return firstMatch(lines, reArchiveFormat)
+}
+
+var (
+	// reParseError matches a tool reporting it could not parse its input.
+	reParseError = regexp.MustCompile(`(?i)syntax error|parse error|error parsing|unexpected token`)
+	// reFileName matches a token shaped like a file name with an extension.
+	reFileName = regexp.MustCompile(`[\w./-]*\w\.[A-Za-z]\w*`)
+)
+
+// inputRejected convicts when a parse error names a file the line itself
+// passes, so the file is one the document gave or told the reader to make.
+// A parse error about anything else, such as the shell's own, says nothing
+// about the document.
+func inputRejected(lines []string, cmd string, _ Context) (string, bool) {
+	words := strings.Fields(cmd)
+	for _, l := range lines {
+		if !reParseError.MatchString(l) {
+			continue
+		}
+		for _, f := range reFileName.FindAllString(l, -1) {
+			if slices.Contains(words, f) {
+				return l, true
+			}
+		}
+	}
+	return "", false
+}
+
+var (
+	// reCompileError matches a C or C++ compiler error and a Go compiler
+	// error. Both name a source position, file, line, and column.
+	reCompileError = regexp.MustCompile(`\.(c|cc|cpp|cxx|h|hpp):\d+:\d+: error: |\.go:\d+:\d+: `)
+	// reMissingHeader matches a compiler stopping on a header that is not
+	// installed, which is a missing system package and not code that fails
+	// to compile.
+	reMissingHeader = regexp.MustCompile(`fatal error: \S+: No such file or directory`)
+	// reGoPackageHeader matches the package line the Go compiler prints
+	// above its errors.
+	reGoPackageHeader = regexp.MustCompile(`^# \S+$`)
+)
+
+// buildError convicts when code the document builds fails to compile. A Go
+// position counts only under the compiler's package header, which a
+// linter's findings do not carry.
+func buildError(lines []string, _ string, _ Context) (string, bool) {
+	if _, ok := firstMatch(lines, reMissingHeader); ok {
+		return "", false
+	}
+	goPkg := false
+	for _, l := range lines {
+		if reGoPackageHeader.MatchString(strings.TrimSpace(l)) {
+			goPkg = true
+			continue
+		}
+		if !reCompileError.MatchString(l) {
+			continue
+		}
+		if strings.Contains(l, ".go:") && !goPkg {
+			continue
+		}
+		return l, true
+	}
+	return "", false
+}
+
+var (
+	// reCrash matches a Python traceback, a Go panic, a Rust panic, and an
+	// uncaught Node exception.
+	reCrash = regexp.MustCompile(`^Traceback \(most recent call last\)|^panic: |panicked at` +
+		`|^\s*throw \w+;\s*$|Uncaught \w*(Error|Exception)`)
+	// reBrokenPipe matches a write to a closed pipe, which kills a program
+	// whose reader stopped reading, such as one piped into head.
+	reBrokenPipe = regexp.MustCompile(`(?i)broken pipe`)
+	// reExceptionLine matches the last line of a Python traceback.
+	reExceptionLine = regexp.MustCompile(`^[\w.]*(Error|Exception|Exit|Interrupt)\b`)
+)
+
+// crash convicts on a traceback or a panic. A broken pipe is excluded: the
+// program died because its reader stopped reading, not because the document
+// is wrong. A run kibble's own timeout ended is excluded too, since the kill
+// came from outside. The matched line is the exception itself where the
+// traceback ends on one.
+func crash(lines []string, _ string, doc Context) (string, bool) {
+	if doc.TimedOut {
+		return "", false
+	}
+	if _, ok := firstMatch(lines, reBrokenPipe); ok {
+		return "", false
+	}
+	l, ok := firstMatch(lines, reCrash)
+	if !ok {
+		return "", false
+	}
+	if strings.HasPrefix(l, "Traceback") {
+		for i := len(lines) - 1; i >= 0; i-- {
+			if reExceptionLine.MatchString(lines[i]) {
+				return lines[i], true
+			}
+		}
+	}
+	return l, true
+}

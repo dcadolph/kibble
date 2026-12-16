@@ -1,0 +1,266 @@
+package evidence
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestFind(t *testing.T) {
+	t.Parallel()
+	gitaTrace := "Traceback (most recent call last):\n" +
+		"  File \"/usr/local/bin/gita\", line 6, in <module>\n" +
+		"    sys.exit(main())\n" +
+		"  File \"/usr/local/lib/python3.15/site-packages/gita/utils.py\", line 154, in replace_context\n" +
+		"    Path(auto.with_name(f\"{new}.context\")).write_text(\"\")\n" +
+		"FileNotFoundError: [Errno 2] No such file or directory: '/root/.config/gita/auto.context'\n"
+	tests := []struct {
+		Output   string
+		Cmd      string
+		Doc      Context
+		WantSig  Signature
+		WantLine string
+		WantOK   bool
+	}{{ // Test 0: asdf passes -version to a subcommand that defines no such flag.
+		Output:  "Incorrect Usage: flag provided but not defined: -version\n",
+		Cmd:     "asdf cmd nodejs nodebuild --version",
+		WantSig: UnknownFlag, WantLine: "Incorrect Usage: flag provided but not defined: -version", WantOK: true,
+	}, { // Test 1: wait4x's dns examples use a flag cobra does not know.
+		Output:  "Error: unknown flag: --expected-ip\nUsage:\n  wait4x dns A ADDRESS [flags]\n",
+		Cmd:     "wait4x dns A example.com --expected-ip 93.184.216.34",
+		WantSig: UnknownFlag, WantLine: "Error: unknown flag: --expected-ip", WantOK: true,
+	}, { // Test 2: code2prompt's tutorial passes a flag clap rejects.
+		Output:  "error: unexpected argument '--include-priority' found\n",
+		Cmd:     "code2prompt path --include-priority=true",
+		WantSig: UnknownFlag, WantLine: "error: unexpected argument '--include-priority' found", WantOK: true,
+	}, { // Test 3: miller reads an unquoted xz -cd as its own option.
+		Output:  "mlr: option \"-d\" not recognized.\n",
+		Cmd:     "mlr --csv --prepipe xz -cd cat x.csv.xz",
+		WantSig: UnknownFlag, WantLine: "mlr: option \"-d\" not recognized.", WantOK: true,
+	}, { // Test 4: lighthouse's pointer to its help names no rejected flag.
+		Output: "Specify --help for available options\n",
+		Cmd:    "lighthouse https://example.com --view",
+	}, { // Test 5: pyenv's README runs --install as a command.
+		Output:  "pyenv: no such command `--install'\n",
+		Cmd:     "~/.pyenv/bin/pyenv --install bash",
+		WantSig: UnknownCommand, WantLine: "pyenv: no such command `--install'", WantOK: true,
+	}, { // Test 6: asdf's plugin the reader has not installed is not an unknown command.
+		Output: "error running extension command: Plugin named foo does not have a extension command named\n",
+		Cmd:    "asdf cmd foo bar",
+	}, { // Test 7: usql's backlog names a meta command that does not exist yet.
+		Output: "Invalid command \\chart. Try \\? for help.\n",
+		Cmd:    "\\chart",
+	}, { // Test 8: katana's -kf takes all, not a list of files.
+		Output: "invalid value \"robotstxt,sitemapxml\" for flag -kf: allowed values are , all, " +
+			"robotstxt, sitemapxml\n",
+		Cmd:     "katana -u https://tesla.com -kf robotstxt,sitemapxml",
+		WantSig: InvalidValue,
+		WantLine: "invalid value \"robotstxt,sitemapxml\" for flag -kf: allowed values are , all, " +
+			"robotstxt, sitemapxml",
+		WantOK: true,
+	}, { // Test 9: coreutils' ls rejects a width the shell split, which no flag parser names.
+		Output: "ls: invalid line width: '=80'\n",
+		Cmd:    "ls -w =80",
+	}, { // Test 10: gobuster's -s collides with the blacklist default.
+		Output: "Error: status-codes (\"200,301,302\") and status-codes-blacklist (\"404\") are both set " +
+			"- please set only one.\n",
+		Cmd:     "gobuster dir -u https://example.com -w words.txt -s 200,301,302",
+		WantSig: ConflictingFlags,
+		WantLine: "Error: status-codes (\"200,301,302\") and status-codes-blacklist (\"404\") are both set " +
+			"- please set only one.",
+		WantOK: true,
+	}, { // Test 11: gemini-cli's flags that do not apply to a local source are not a conflict.
+		Output: "--ref and --auto-update are not applicable for local extensions.\n",
+		Cmd:    "gemini extensions install ./ext --ref main",
+	}, { // Test 12: tach's install wants its target as a positional.
+		Output: "usage: tach install [-h] {pre-commit}\n" +
+			"tach install: error: the following arguments are required: target\n",
+		Cmd:      "tach install --pre-commit",
+		WantSig:  UsageRejected,
+		WantLine: "tach install: error: the following arguments are required: target",
+		WantOK:   true,
+	}, { // Test 13: miller's setup doubles the cd.
+		Output:  "bash: cd: too many arguments\n",
+		Cmd:     "cd cd use-mlr",
+		WantSig: UsageRejected, WantLine: "bash: cd: too many arguments", WantOK: true,
+	}, { // Test 14: terminalizer's pointer to its help is not a refusal of the arguments.
+		Output: "Use the --help option to get help about the usage\n",
+		Cmd:    "terminalizer record demo",
+	}, { // Test 15: shell_gpt's install leaves out click, and the traceback reads as the module.
+		Output: "Traceback (most recent call last):\n  File \"/usr/local/bin/sgpt\", line 5, in <module>\n" +
+			"ModuleNotFoundError: No module named 'click'\n",
+		Cmd:      "sgpt --help",
+		WantSig:  MissingModule,
+		WantLine: "ModuleNotFoundError: No module named 'click'",
+		WantOK:   true,
+	}, { // Test 16: nve's documented Node version predates node: imports.
+		Output:   "Error: Cannot find module 'node:path'\nRequire stack:\n- /usr/local/lib/node_modules/nve/x.js\n}\n",
+		Cmd:      "nve 8 node --version",
+		WantSig:  MissingModule,
+		WantLine: "Error: Cannot find module 'node:path'",
+		WantOK:   true,
+	}, { // Test 17: textual's app attribute lookup is not a missing module.
+		Output: "Unable to import 'app' from module 'music.play'\n",
+		Cmd:    "textual run music.play:app",
+	}, { // Test 18: jq's documented make install leaves the loader cache stale.
+		Output: "jq: error while loading shared libraries: libjq.so.1: cannot open shared object file: " +
+			"No such file or directory\n",
+		Cmd:     "jq --version",
+		WantSig: Loader,
+		WantLine: "jq: error while loading shared libraries: libjq.so.1: cannot open shared object file: " +
+			"No such file or directory",
+		WantOK: true,
+	}, { // Test 19: libtool's install notice names libraries without the loader refusing any.
+		Output: "Libraries have been installed in:\n   /usr/local/lib\n",
+		Cmd:    "make install",
+	}, { // Test 20: vercel's build needs cargo, which its README never installs.
+		Output:   "  x failed to run `cargo metadata`: No such file or directory (os error 2)\n ELIFECYCLE  Command failed with exit code 1.\n",
+		Cmd:      "pnpm build",
+		Doc:      Context{Tool: "pnpm"},
+		WantSig:  MissingTool,
+		WantLine: "x failed to run `cargo metadata`: No such file or directory (os error 2)",
+		WantOK:   true,
+	}, { // Test 21: with cargo present, vercel's build stops on uv.
+		Output:   "  x The `uv` binary is not available for native task resolution\n",
+		Cmd:      "pnpm build",
+		Doc:      Context{Tool: "pnpm"},
+		WantSig:  MissingTool,
+		WantLine: "x The `uv` binary is not available for native task resolution",
+		WantOK:   true,
+	}, { // Test 22: hurl's libxml build script failing is a missing system library, not a missing program.
+		Output: "error: failed to run custom build command for `libxml v0.3.22`\n",
+		Cmd:    "cargo build --release",
+		Doc:    Context{Tool: "cargo"},
+	}, { // Test 23: the documented tool itself missing is the container, not the document.
+		Output: "bash: line 1: posting: command not found\n",
+		Cmd:    "posting --env staging",
+		Doc:    Context{Tool: "posting"},
+	}, { // Test 24: d2's prefix assignment leaves the release URL empty, which 404s.
+		Output:   "curl: (22) The requested URL returned error: 404\n",
+		Cmd:      "VERSION=v0.0.13 curl -fsSLO \"https://github.com/terrastruct/d2/releases/download/$VERSION/d2.tar.gz\"",
+		Doc:      Context{URLs: []string{"https://github.com/terrastruct/d2/releases/download/$VERSION/d2.tar.gz"}},
+		WantSig:  NotFoundURL,
+		WantLine: "curl: (22) The requested URL returned error: 404",
+		WantOK:   true,
+	}, { // Test 25: a 404 from a URL the line never wrote is not the document's.
+		Output: "curl: (22) The requested URL returned error: 404\n",
+		Cmd:    "./install.sh",
+	}, { // Test 26: a 403 may be a missing account, so it convicts nothing.
+		Output: "curl: (22) The requested URL returned error: 403\n",
+		Cmd:    "curl -fsSL https://example.com/private.tar.gz",
+		Doc:    Context{URLs: []string{"https://example.com/private.tar.gz"}},
+	}, { // Test 27: xh's example misspells httpbin.org.
+		Output:   "xh: error: error sending request for url (http://Ihttpbin.org/json)\n\n3: failed to lookup address information: Name or service not known\n",
+		Cmd:      "xh get Ihttpbin.org/json x-api-key:12345",
+		Doc:      Context{Hosts: []string{"Ihttpbin.org"}},
+		WantSig:  DNSTypo,
+		WantLine: "3: failed to lookup address information: Name or service not known",
+		WantOK:   true,
+	}, { // Test 28: skaffold's EXTERNAL_IP is a placeholder with no dot.
+		Output: "curl: (6) Could not resolve host: EXTERNAL_IP\n",
+		Cmd:    "curl http://EXTERNAL_IP:8080",
+		Doc:    Context{Hosts: []string{"EXTERNAL_IP"}},
+	}, { // Test 29: a resolver that cannot be reached says nothing about the name.
+		Output: "curl: (6) Could not resolve host: github.com\ncurl: Temporary failure in name resolution\n",
+		Cmd:    "curl -fsSL https://github.com/x/y",
+		Doc:    Context{Hosts: []string{"github.com"}},
+	}, { // Test 30: a host the line never wrote failing to resolve is not the document's typo.
+		Output: "curl: (6) Could not resolve host: mirror.internal.example\n",
+		Cmd:    "curl -fsSL https://github.com/x/y/install.sh | sh",
+		Doc:    Context{Hosts: []string{"github.com"}},
+	}, { // Test 31: lighthouse pipes a zip into tar -xz.
+		Output: "gzip: stdin has more than one entry--rest ignored\ntar: Child died with signal 13\n" +
+			"tar: Error is not recoverable: exiting now\ncurl: (23) Failure writing output to destination\n",
+		Cmd:      "curl -L https://github.com/GoogleChrome/lighthouse/archive/main.zip | tar -xzv",
+		WantSig:  WrongArchiveFormat,
+		WantLine: "gzip: stdin has more than one entry--rest ignored",
+		WantOK:   true,
+	}, { // Test 32: a cut-off download is not the wrong format.
+		Output: "gzip: stdin: unexpected end of file\ntar: Error is not recoverable: exiting now\n",
+		Cmd:    "curl -L https://example.com/x.tar.gz | tar -xz",
+	}, { // Test 33: go-zero's goctl rejects the greet.api the docs had the reader make.
+		Output:   "Error: greet.api 5:6 syntax error: expected ')' | 'IDENT', got ':'\n",
+		Cmd:      "goctl api go -api greet.api -dir greet",
+		WantSig:  DocumentedInputRejected,
+		WantLine: "Error: greet.api 5:6 syntax error: expected ')' | 'IDENT', got ':'",
+		WantOK:   true,
+	}, { // Test 34: the shell's own parse error names no file the line passed.
+		Output: "bash: -c: line 2: unexpected EOF while looking for matching ``'\n" +
+			"bash: -c: line 3: syntax error: unexpected end of file\n",
+		Cmd: "echo `date",
+	}, { // Test 35: a parse error in the checkout's own config is not a file the line passed.
+		Output: "Error: mkdocs.yml:3: parse error\n",
+		Cmd:    "mkdocs build",
+	}, { // Test 36: pipx's pinned black needs typed-ast, which does not compile on Python 3.15.
+		Output: "ast27/Custom/../Include/compile.h:12:12: error: unknown type name 'PyFutureFeatures'\n" +
+			"error: command '/usr/bin/gcc' failed with exit code 1\n",
+		Cmd:      "pipx install https://github.com/ambv/black/archive/18.9b0.zip",
+		WantSig:  BuildError,
+		WantLine: "ast27/Custom/../Include/compile.h:12:12: error: unknown type name 'PyFutureFeatures'",
+		WantOK:   true,
+	}, { // Test 37: gdu's dev dependencies pin a gotraceui that no longer compiles.
+		Output: "# gioui.org/cpu\n" +
+			"/root/go/pkg/mod/gioui.org/cpu@v0.0.0/cpu.go:9:6: cannot define new methods on non-local type DispatchContext\n",
+		Cmd:      "go install honnef.co/go/gotraceui/cmd/gotraceui@latest",
+		WantSig:  BuildError,
+		WantLine: "/root/go/pkg/mod/gioui.org/cpu@v0.0.0/cpu.go:9:6: cannot define new methods on non-local type DispatchContext",
+		WantOK:   true,
+	}, { // Test 38: a header the container lacks is a missing system package.
+		Output: "src/xml.c:1:10: fatal error: libxml/parser.h: No such file or directory\n" +
+			"src/other.c:4:2: error: unknown type name 'xmlDocPtr'\n",
+		Cmd: "cargo build --release",
+	}, { // Test 39: a linter's finding carries a position but no compiler package line.
+		Output: "main.go:12:2: Error return value of `f.Close` is not checked (errcheck)\n",
+		Cmd:    "golangci-lint run",
+	}, { // Test 40: gita's context command crashes on a directory it never made.
+		Output:   gitaTrace,
+		Cmd:      "gita context auto",
+		WantSig:  Crash,
+		WantLine: "FileNotFoundError: [Errno 2] No such file or directory: '/root/.config/gita/auto.context'",
+		WantOK:   true,
+	}, { // Test 41: genact piped into head dies on the closed pipe, which is not the document.
+		Output: "thread 'main' panicked at library/std/src/io/stdio.rs:1165:9:\n" +
+			"failed printing to stdout: Broken pipe (os error 32)\n",
+		Cmd: "genact | head",
+	}, { // Test 42: a crash kibble's own timeout caused is not the document's.
+		Output: gitaTrace,
+		Cmd:    "gita context auto",
+		Doc:    Context{TimedOut: true},
+	}, { // Test 43: dufs serving a path the reader brings carries no signature.
+		Output: "Error: Path `Downloads` doesn't exist\n",
+		Cmd:    "dufs Downloads",
+	}, { // Test 44: no output convicts nothing.
+		Cmd: "true",
+	}, { // Test 45: a lookup failure that names no host convicts only beside a dotted host.
+		Output: "3: failed to lookup address information: Name or service not known\n",
+		Cmd:    "xh get EXTERNAL_IP:8080/health",
+		Doc:    Context{Hosts: []string{"EXTERNAL_IP"}},
+	}, { // Test 46: an archive the checkout holds was not downloaded by the line.
+		Output: "gzip: stdin: not in gzip format\ntar: Error is not recoverable: exiting now\n",
+		Cmd:    "tar -xzf testdata/fixture.tgz",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			sig, line, ok := Find(test.Output, test.Cmd, test.Doc)
+			got := []any{sig, line, ok}
+			want := []any{test.WantSig, test.WantLine, test.WantOK}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("Find mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestMeaning(t *testing.T) {
+	t.Parallel()
+	for _, c := range catalog {
+		if c.Sig.Meaning() == "" {
+			t.Errorf("signature %s has no meaning", c.Sig)
+		}
+	}
+	if got := Signature("documented-target-missing").Meaning(); got != "" {
+		t.Errorf("Meaning outside the catalog = %q, want empty", got)
+	}
+}
