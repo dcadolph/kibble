@@ -947,3 +947,35 @@ func TestGitHubRepo(t *testing.T) {
 		})
 	}
 }
+
+// TestNewTap checks which repository a documented tap's formulas are read
+// from. A tap added from its own URL lives there: ani-cli's formula is in
+// pystardust/ani-cli, and looking in pystardust/homebrew-ani-cli called a
+// working install missing.
+func TestNewTap(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Name     string
+		URL      string
+		WantRepo string
+	}{{ // Test 0: ani-cli's tap, added from its own repository's URL.
+		Name: "pystardust/ani-cli", URL: "https://github.com/pystardust/ani-cli.git",
+		WantRepo: "pystardust/ani-cli",
+	}, { // Test 1: with no URL, Homebrew's default repository name.
+		Name: "pystardust/ani-cli", WantRepo: "pystardust/homebrew-ani-cli",
+	}, { // Test 2: a name that already carries the prefix is not doubled.
+		Name: "acme/homebrew-tools", WantRepo: "acme/homebrew-tools",
+	}, { // Test 3: a URL off GitHub cannot be checked, so the default stays.
+		Name: "acme/tools", URL: "https://gitlab.com/acme/tools.git",
+		WantRepo: "acme/homebrew-tools",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			got := newTap(test.Name, test.URL)
+			if diff := cmp.Diff(test.WantRepo, got.Repo); diff != "" {
+				t.Errorf("repo mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
