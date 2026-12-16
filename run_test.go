@@ -242,7 +242,7 @@ func TestDockerExampleSession(t *testing.T) {
 		Steps: []kplan.PlanStep{{ID: "b1", Lines: []kplan.PlanLine{
 			{Cmd: "printf no-trailing-newline"},
 			{Cmd: "echo second"},
-			{Cmd: "sh -c 'printf glued; exit 3'"},
+			{Cmd: "sh -c 'printf \"unknown flag: --glued\"; exit 3'"},
 			{Cmd: "echo fourth"},
 			{Cmd: "echo fifth", Skip: "planned skip"},
 		}}},
@@ -395,7 +395,7 @@ func TestDockerIsolatedLineTimeout(t *testing.T) {
 			// blocked rather than failed, by the rule that silence is not
 			// evidence, so a quiet `false` here would test that rule instead
 			// of the pipeline status this case exists to check.
-			{Cmd: "sh -c 'echo boom >&2; exit 3' | tee /tmp/y.log"},
+			{Cmd: "sh -c 'echo unknown flag: --boom >&2; exit 3' | tee /tmp/y.log"},
 			{Cmd: "sleep 600 | tee /tmp/z.log"},
 		}}},
 	}
@@ -663,7 +663,7 @@ func TestDockerStderrOrder(t *testing.T) {
 	lines := []kplan.PlanLine{{Cmd: "seq 1 400000"}}
 	for i := range n {
 		lines = append(lines, kplan.PlanLine{
-			Cmd: fmt.Sprintf(`sh -c 'head -c 3000 /dev/zero | tr "\0" e >&2; echo " line-%d" >&2; exit 3'`, i),
+			Cmd: fmt.Sprintf(`sh -c 'head -c 3000 /dev/zero | tr "\0" e >&2; echo " unknown flag: --line-%d" >&2; exit 3'`, i),
 		})
 	}
 	plan := &kplan.Plan{
