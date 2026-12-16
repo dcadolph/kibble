@@ -29,6 +29,15 @@ func TestClassifyLine(t *testing.T) {
 	}, { // Test 2: brew install is recognized and verified.
 		In:       "brew install example/tap/mytool",
 		WantKind: "brew", WantMod: "example/tap/mytool", WantRun: true, WantOK: true,
+	}, { // Test 2a: a brew install quoted inside a call is not one the reader
+		// runs. shell_gpt's README shows shell_command="brew install jq"), and
+		// the formula read as jq") does not exist.
+		In:     `# -> @FunctionCall execute_shell_command(shell_command="brew install jq")`,
+		WantOK: false,
+	}, { // Test 2b: a brew install followed by a shell operator still names its
+		// formula.
+		In:       "brew install jq && jq --version",
+		WantKind: "brew", WantMod: "jq", WantRun: true, WantOK: true,
 	}, { // Test 3: git clone is recognized and its recipe is executed.
 		In:       "git clone https://example.com/tool && cd tool && make install",
 		WantKind: "git-clone", WantMod: "https://example.com/tool",
