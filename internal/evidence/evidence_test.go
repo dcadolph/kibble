@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 func TestFind(t *testing.T) {
@@ -117,25 +118,25 @@ func TestFind(t *testing.T) {
 	}, { // Test 20: vercel's build needs cargo, which its README never installs.
 		Output:   "  x failed to run `cargo metadata`: No such file or directory (os error 2)\n ELIFECYCLE  Command failed with exit code 1.\n",
 		Cmd:      "pnpm build",
-		Doc:      Context{Tool: "pnpm"},
+		Doc:      Context{Tools: []string{"pnpm"}},
 		WantSig:  MissingTool,
 		WantLine: "x failed to run `cargo metadata`: No such file or directory (os error 2)",
 		WantOK:   true,
 	}, { // Test 21: with cargo present, vercel's build stops on uv.
 		Output:   "  x The `uv` binary is not available for native task resolution\n",
 		Cmd:      "pnpm build",
-		Doc:      Context{Tool: "pnpm"},
+		Doc:      Context{Tools: []string{"pnpm"}},
 		WantSig:  MissingTool,
 		WantLine: "x The `uv` binary is not available for native task resolution",
 		WantOK:   true,
 	}, { // Test 22: hurl's libxml build script failing is a missing system library, not a missing program.
 		Output: "error: failed to run custom build command for `libxml v0.3.22`\n",
 		Cmd:    "cargo build --release",
-		Doc:    Context{Tool: "cargo"},
+		Doc:    Context{Tools: []string{"cargo"}},
 	}, { // Test 23: the documented tool itself missing is the container, not the document.
 		Output: "bash: line 1: posting: command not found\n",
 		Cmd:    "posting --env staging",
-		Doc:    Context{Tool: "posting"},
+		Doc:    Context{Tools: []string{"posting"}},
 	}, { // Test 24: d2's prefix assignment leaves the release URL empty, which 404s.
 		Output:   "curl: (22) The requested URL returned error: 404\n",
 		Cmd:      "VERSION=v0.0.13 curl -fsSLO \"https://github.com/terrastruct/d2/releases/download/$VERSION/d2.tar.gz\"",
@@ -239,6 +240,84 @@ func TestFind(t *testing.T) {
 	}, { // Test 46: an archive the checkout holds was not downloaded by the line.
 		Output: "gzip: stdin: not in gzip format\ntar: Error is not recoverable: exiting now\n",
 		Cmd:    "tar -xzf testdata/fixture.tgz",
+	}, { // Test 47: redocly's yargs rejects an argument it does not define.
+		Output:   "Unknown argument: --config\n",
+		Cmd:      "redocly lint --config redocly.yaml",
+		WantSig:  UnknownFlag,
+		WantLine: "Unknown argument: --config", WantOK: true,
+	}, { // Test 48: a tool that only mentions unknown arguments rejected none.
+		Output: "  --strict  Fail on Unknown argument: entries      [boolean]\n",
+		Cmd:    "redocly lint --help",
+	}, { // Test 49: yargs names the value it was given beside the choices it accepts.
+		Output:   "Invalid values:\n  Argument: format, Given: \"xml\", Choices: \"json\", \"yaml\"\n",
+		Cmd:      "redocly bundle --format xml",
+		WantSig:  InvalidValue,
+		WantLine: "Argument: format, Given: \"xml\", Choices: \"json\", \"yaml\"", WantOK: true,
+	}, { // Test 50: the choices in yargs help text reject nothing.
+		Output: "  --format  Output format  [choices: \"json\", \"yaml\"] [default: \"json\"]\n",
+		Cmd:    "redocly bundle --format xml",
+	}, { // Test 51: trivy rejects a subcommand the docs run.
+		Output:   "Error: subcommand \"k9s\" does not exist\n",
+		Cmd:      "trivy k9s --report summary cluster",
+		WantSig:  UnknownCommand,
+		WantLine: "Error: subcommand \"k9s\" does not exist", WantOK: true,
+	}, { // Test 52: a subcommand that exists but is deprecated is not unknown.
+		Output: "WARN subcommand \"k8s\" is deprecated\n",
+		Cmd:    "trivy k8s cluster",
+	}, { // Test 53: Node's ESM loader names a package the tool's own code imports.
+		Output: "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'chalk' imported from " +
+			"/usr/lib/node_modules/tool/cli.mjs\n",
+		Cmd:     "tool build",
+		WantSig: MissingModule,
+		WantLine: "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'chalk' imported from " +
+			"/usr/lib/node_modules/tool/cli.mjs",
+		WantOK: true,
+	}, { // Test 54: npm not finding a package.json names no module.
+		Output: "npm ERR! Cannot find package.json in /work/repo\n",
+		Cmd:    "npm run build",
+	}, { // Test 55: a current Node reports an uncaught error above its version line.
+		Output: "file:///work/repo/opt.mjs:3\n  cfg.port\n      ^\n\n" +
+			"TypeError: Cannot read properties of undefined (reading 'port')\n" +
+			"    at file:///work/repo/opt.mjs:3:7\n\nNode.js v26.13.0\n",
+		Cmd:      "node opt.mjs",
+		WantSig:  Crash,
+		WantLine: "TypeError: Cannot read properties of undefined (reading 'port')", WantOK: true,
+	}, { // Test 56: an error a tool prints and handles is not a crash without Node's version line.
+		Output: "TypeError: config must be an object\n",
+		Cmd:    "tool check",
+	}, { // Test 57: Node dying on a closed pipe is not the document.
+		Output: "Error: write EPIPE\n    at afterWriteDispatched (node:internal/stream_base_commons:161:15)\n" +
+			"\nNode.js v26.13.0\n",
+		Cmd: "tool list | head",
+	}, { // Test 58: a segfault with no output is a crash.
+		Cmd: "tool check", Doc: Context{Code: 139},
+		WantSig: Crash, WantLine: "killed by SIGSEGV", WantOK: true,
+	}, { // Test 59: an abort with no output is a crash.
+		Cmd: "tool check", Doc: Context{Code: 134},
+		WantSig: Crash, WantLine: "killed by SIGABRT", WantOK: true,
+	}, { // Test 60: a kill from outside, such as SIGKILL, is not a crash.
+		Cmd: "tool check", Doc: Context{Code: 137},
+	}, { // Test 61: a segfault kibble's own timeout caused is not the document's.
+		Cmd: "tool check", Doc: Context{Code: 139, TimedOut: true},
+	}, { // Test 62: repren's uv.toml pins a uv range the current uv is outside.
+		Output: "error: Required uv version `>=0.12.0, <0.13` does not match the running version " +
+			"`0.13.15`\nmake: *** [Makefile:12: install] Error 2\n",
+		Cmd:     "make install",
+		WantSig: UnsatisfiablePin,
+		WantLine: "error: Required uv version `>=0.12.0, <0.13` does not match the running version " +
+			"`0.13.15`",
+		WantOK: true,
+	}, { // Test 63: a version notice that is only a warning refuses nothing.
+		Output: "warning: Required uv version `>=0.12.0` does not match the running version `0.13.15`\n",
+		Cmd:    "make install",
+	}, { // Test 64: gdu's Makefile sets GOBIN to a relative directory and Go rejects it.
+		Output:   "go: cannot install, GOBIN must be an absolute path\nmake: *** Error 1\n",
+		Cmd:      "make install-dev-dependencies",
+		WantSig:  RejectedSetting,
+		WantLine: "go: cannot install, GOBIN must be an absolute path", WantOK: true,
+	}, { // Test 65: a tool's own lowercase argument check names no setting.
+		Output: "error: path must be an absolute path\n",
+		Cmd:    "tool scan ./src",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -262,5 +341,45 @@ func TestMeaning(t *testing.T) {
 	}
 	if got := Signature("documented-target-missing").Meaning(); got != "" {
 		t.Errorf("Meaning outside the catalog = %q, want empty", got)
+	}
+}
+
+func TestLiterals(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Cmd       string
+		WantURLs  []string
+		WantHosts []string
+	}{{ // Test 0: A URL gives its host.
+		Cmd:       "curl -fsSL https://github.com/x/y/install.sh | sh",
+		WantURLs:  []string{"https://github.com/x/y/install.sh"},
+		WantHosts: []string{"github.com"},
+	}, { // Test 1: A bare host with a path, as an HTTP client takes it.
+		Cmd:       "xh get Ihttpbin.org/json x-api-key:12345",
+		WantHosts: []string{"Ihttpbin.org"},
+	}, { // Test 2: A quoted URL with a port and a user.
+		Cmd:       `git clone "ssh://git@git.example.com:2222/repo.git"`,
+		WantHosts: []string{"git.example.com"},
+	}, { // Test 3: A placeholder with no dot and a flag are not hosts.
+		Cmd:      "curl http://EXTERNAL_IP:8080 -v",
+		WantURLs: []string{"http://EXTERNAL_IP:8080"},
+	}, { // Test 4: Each host appears once.
+		Cmd:       "curl https://a.example.org/x https://a.example.org/y",
+		WantURLs:  []string{"https://a.example.org/x", "https://a.example.org/y"},
+		WantHosts: []string{"a.example.org"},
+	}, { // Test 5: A line with no URL or host.
+		Cmd: "make test",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			urls, hosts := Literals(test.Cmd)
+			if diff := cmp.Diff(test.WantURLs, urls, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("urls mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(test.WantHosts, hosts, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("hosts mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

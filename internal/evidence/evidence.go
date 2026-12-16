@@ -44,7 +44,13 @@ const (
 	DocumentedInputRejected Signature = "documented-input-rejected"
 	// BuildError means code the document builds does not compile.
 	BuildError Signature = "build-error"
-	// Crash means a program died with a traceback or a panic.
+	// UnsatisfiablePin means a tool refused to run because its own version is
+	// outside the range the project pins.
+	UnsatisfiablePin Signature = "unsatisfiable-pin"
+	// RejectedSetting means a tool rejected the value of a setting it reads,
+	// such as an environment variable, that the document or its build sets.
+	RejectedSetting Signature = "rejected-setting"
+	// Crash means a program died with a traceback, a panic, or a fatal signal.
 	Crash Signature = "crash"
 )
 
@@ -63,6 +69,8 @@ var meanings = map[Signature]string{
 	WrongArchiveFormat:      "the download is not the archive format the docs unpack",
 	DocumentedInputRejected: "the tool could not parse a file the docs name",
 	BuildError:              "the code the docs build does not compile",
+	UnsatisfiablePin:        "the project pins a tool version the install does not match",
+	RejectedSetting:         "the tool rejected a setting the docs or their build make",
 	Crash:                   "the program crashed",
 }
 
@@ -75,8 +83,8 @@ func (s Signature) Meaning() string {
 // Context carries what the document says about the line, which some
 // signatures need before the output can convict it.
 type Context struct {
-	// Tool is the documented tool's command name.
-	Tool string
+	// Tools are the command names of the tools the document installs.
+	Tools []string
 	// URLs are the URLs the line writes literally, with any holding a
 	// placeholder already left out.
 	URLs []string
@@ -85,6 +93,9 @@ type Context struct {
 	Hosts []string
 	// TimedOut reports that kibble's own timeout ended the run.
 	TimedOut bool
+	// Code is the exit code, which reads 128 plus the signal for a program a
+	// signal killed.
+	Code int
 }
 
 // finder reports the line of output that convicts under one signature, if any.
@@ -103,6 +114,8 @@ var catalog = []struct {
 	{InvalidValue, wording(reInvalidValue)},
 	{ConflictingFlags, wording(reConflictingFlags)},
 	{UsageRejected, wording(reUsageRejected)},
+	{UnsatisfiablePin, wording(reVersionGate)},
+	{RejectedSetting, wording(reRejectedSetting)},
 	{MissingTool, missingTool},
 	{NotFoundURL, notFoundURL},
 	{DNSTypo, dnsTypo},
@@ -131,23 +144,31 @@ var (
 	reLoader = regexp.MustCompile(`error while loading shared libraries|Library not loaded`)
 	// reMissingModule matches Python and Node failing to import a module.
 	reMissingModule = regexp.MustCompile(`(ModuleNotFoundError|ImportError): No module named ` +
-		`|Cannot find module '`)
+		`|Cannot find (module|package) '`)
 	// reUnknownFlag matches the ways argument parsers reject a flag: Go's flag
-	// package, cobra, clap, argparse, click, getopt_long, and miller.
+	// package, cobra, clap, argparse, click, getopt_long, miller, and yargs.
 	reUnknownFlag = regexp.MustCompile(`flag provided but not defined|unknown (shorthand )?flag` +
 		`|unexpected argument|unrecognized (option|arguments)|no such option` +
-		`|option "?-[\w-]+"? not recognized`)
+		`|option "?-[\w-]+"? not recognized|^Unknown arguments?: `)
 	// reUnknownCommand matches a tool rejecting a subcommand.
 	reUnknownCommand = regexp.MustCompile(`(?i)no such command|unknown command` +
-		`|is not a [\w.-]+ command`)
-	// reInvalidValue matches a parser rejecting a flag's value.
-	reInvalidValue = regexp.MustCompile(`invalid value .* for flag|allowed values are`)
+		`|is not a [\w.-]+ command|subcommand "[^"]+" does not exist`)
+	// reInvalidValue matches a parser rejecting a flag's value, yargs naming
+	// the value it was given beside the choices it accepts among them.
+	reInvalidValue = regexp.MustCompile(`invalid value .* for flag|allowed values are` +
+		`|Argument: \S+, Given: .*, Choices: `)
 	// reConflictingFlags matches a tool refusing two settings together.
 	reConflictingFlags = regexp.MustCompile(`are both set`)
 	// reUsageRejected matches a parser or shell refusing the argument count.
 	reUsageRejected = regexp.MustCompile(`the following arguments are required` +
 		`|requires at least \d+ arg|missing required (argument|flag|option)|: too many arguments` +
 		`|accepts \d+ arg\(s\), received \d+`)
+	// reVersionGate matches uv refusing to run outside the version range the
+	// project pins in its configuration.
+	reVersionGate = regexp.MustCompile("error: Required [\\w.-]+ version `[^`]+` does not match the running version")
+	// reRejectedSetting matches the Go toolchain rejecting a path setting,
+	// such as a GOBIN a Makefile sets to a relative directory.
+	reRejectedSetting = regexp.MustCompile(`\b[A-Z][A-Z0-9_]+ must be an absolute path`)
 )
 
 // wording returns a finder that convicts on any line rx matches.
@@ -183,7 +204,7 @@ func missingTool(lines []string, _ string, doc Context) (string, bool) {
 			continue
 		}
 		name := m[1] + m[2] + m[3]
-		if doc.Tool != "" && name == doc.Tool {
+		if slices.Contains(doc.Tools, name) {
 			continue
 		}
 		return l, true
@@ -327,18 +348,28 @@ var (
 	// uncaught Node exception.
 	reCrash = regexp.MustCompile(`^Traceback \(most recent call last\)|^panic: |panicked at` +
 		`|^\s*throw \w+;\s*$|Uncaught \w*(Error|Exception)`)
+	// reNodeTrailer matches the version line Node prints after an uncaught
+	// error, which is how a current Node reports one.
+	reNodeTrailer = regexp.MustCompile(`^Node\.js v\d+\.\d+\.\d+\s*$`)
+	// reNodeError matches the error line Node prints above the stack.
+	reNodeError = regexp.MustCompile(`^\w*(Error|Exception)( \[\w+\])?: `)
 	// reBrokenPipe matches a write to a closed pipe, which kills a program
 	// whose reader stopped reading, such as one piped into head.
-	reBrokenPipe = regexp.MustCompile(`(?i)broken pipe`)
+	reBrokenPipe = regexp.MustCompile(`(?i)broken pipe|\bEPIPE\b`)
 	// reExceptionLine matches the last line of a Python traceback.
 	reExceptionLine = regexp.MustCompile(`^[\w.]*(Error|Exception|Exit|Interrupt)\b`)
 )
 
-// crash convicts on a traceback or a panic. A broken pipe is excluded: the
-// program died because its reader stopped reading, not because the document
-// is wrong. A run kibble's own timeout ended is excluded too, since the kill
-// came from outside. The matched line is the exception itself where the
-// traceback ends on one.
+// fatalSignals names the signals that kill a program for a fault of its own,
+// keyed by number. A kill from outside, such as SIGKILL or SIGTERM, and a
+// closed pipe are not among them.
+var fatalSignals = map[int]string{4: "SIGILL", 6: "SIGABRT", 7: "SIGBUS", 8: "SIGFPE", 11: "SIGSEGV"}
+
+// crash convicts on a traceback, a panic, an uncaught Node error, or a death
+// by a fatal signal. A broken pipe is excluded: the program died because its
+// reader stopped reading, not because the document is wrong. A run kibble's
+// own timeout ended is excluded too, since the kill came from outside. The
+// matched line is the exception itself where the traceback ends on one.
 func crash(lines []string, _ string, doc Context) (string, bool) {
 	if doc.TimedOut {
 		return "", false
@@ -348,6 +379,14 @@ func crash(lines []string, _ string, doc Context) (string, bool) {
 	}
 	l, ok := firstMatch(lines, reCrash)
 	if !ok {
+		if _, node := firstMatch(lines, reNodeTrailer); node {
+			if l, ok := firstMatch(lines, reNodeError); ok {
+				return l, true
+			}
+		}
+		if name, ok := fatalSignals[doc.Code-128]; ok {
+			return "killed by " + name, true
+		}
 		return "", false
 	}
 	if strings.HasPrefix(l, "Traceback") {
@@ -358,4 +397,32 @@ func crash(lines []string, _ string, doc Context) (string, bool) {
 		}
 	}
 	return l, true
+}
+
+var (
+	// reLineURL matches an http or https URL written on a line.
+	reLineURL = regexp.MustCompile(`\bhttps?://[^\s"'|)<>]+`)
+	// reLeadingHost matches a word that opens with a host name, after an
+	// optional scheme and user, and captures the name. A host name here is
+	// labels joined by dots whose last label starts with a letter.
+	reLeadingHost = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://)?(?:[^@/\s]+@)?` +
+		`([A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)*\.[A-Za-z][A-Za-z0-9-]*)` +
+		`(?::\d+)?(?:[/?#]|$)`)
+)
+
+// Literals returns the URLs and the host names a command writes, each once,
+// in the order they appear.
+func Literals(cmd string) (urls, hosts []string) {
+	for _, u := range reLineURL.FindAllString(cmd, -1) {
+		if !slices.Contains(urls, u) {
+			urls = append(urls, u)
+		}
+	}
+	for _, w := range strings.Fields(cmd) {
+		m := reLeadingHost.FindStringSubmatch(strings.Trim(w, `"'`))
+		if m != nil && !slices.Contains(hosts, m[1]) {
+			hosts = append(hosts, m[1])
+		}
+	}
+	return urls, hosts
 }
