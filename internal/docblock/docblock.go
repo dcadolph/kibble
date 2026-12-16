@@ -533,9 +533,14 @@ var (
 // double-brace templates such as a config example's {{.Field | quote}}, a
 // repository under a stand-in owner such as github.com/example/, a stand-in ref
 // such as @fix-something, values that trail off in an ellipsis, an ellipsis
-// standing in for a leading path such as .../install.sh, and numbered
-// all-caps stand-ins such as UTILITY_1. The ellipsis is ignored after a slash
-// so a Go package pattern such as ./... is not mistaken for one.
+// standing in for a leading path such as .../install.sh, numbered all-caps
+// stand-ins such as UTILITY_1, and an all-caps name joined by a hyphen or an
+// underscore inside a URL, such as skaffold's http://EXTERNAL_IP:8080 or
+// streamlink's refs/pull/PULL-REQUEST-ID. A URL holds such a name only as a
+// slot: a value the document sets arrives as $NAME. Outside a URL the same
+// shape is usually a real variable name, as in export GITHUB_TOKEN. The
+// ellipsis is ignored after a slash so a Go package pattern such as ./... is
+// not mistaken for one.
 var rePlaceholder = regexp.MustCompile(
 	`<[^<>\s]+>|=<[^<>]+>|(^|[^${])\{[A-Za-z][A-Za-z0-9_]*\}|(^|\s)\[[^\[\]\s]+\](\s|$)` +
 		`|\{\{[^{}]*\}\}` +
@@ -546,7 +551,8 @@ var rePlaceholder = regexp.MustCompile(
 		`|yourusername|your-github-username|my-?org|my-?user)/` +
 		`|@(fix-something|my-branch|some-branch|your-branch|feature-branch|abc123def|abc123` +
 		`|deadbeef|1234567|123abc)\b` +
-		`|(^|[^/])\.\.\.($|[\s'"./])|\b[A-Z][A-Z]+_[0-9]+\b`)
+		`|(^|[^/])\.\.\.($|[\s'"./])|\b[A-Z][A-Z]+_[0-9]+\b` +
+		`|://([^\s'"]*[/@:.=?&])?[A-Z][A-Z0-9]*([_-][A-Z0-9]+)+($|[/:.?&#@'"\s])`)
 
 // ResolveToolPath replaces a stand-in path to a program in command position,
 // such as path/to/tool, /path/to/tool, <path/to/tool>, or <path/to/<tool>>,

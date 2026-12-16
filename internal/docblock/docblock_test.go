@@ -112,6 +112,22 @@ func TestHasPlaceholder(t *testing.T) {
 		In: `go test ./...`, Want: false,
 	}, { // Test 28: A Go package pattern under a directory is not.
 		In: `go build ./cmd/...`, Want: false,
+	}, { // Test 29: An all-caps host inside a URL is a stand-in, as in
+		// skaffold's tutorial.
+		In: `curl http://EXTERNAL_IP:8080`, Want: true,
+	}, { // Test 30: An all-caps path segment inside a URL is a stand-in, as in
+		// streamlink's install from a pull request.
+		In:   `pip install "git+https://github.com/streamlink/streamlink.git@refs/pull/PULL-REQUEST-ID/head"`,
+		Want: true,
+	}, { // Test 31: A variable the document sets arrives with a dollar sign and
+		// is not a stand-in.
+		In: `curl http://$EXTERNAL_IP:8080`, Want: false,
+	}, { // Test 32: An all-caps variable name outside a URL is not.
+		In: `docker run -e AWS_ACCESS_KEY_ID image`, Want: false,
+	}, { // Test 33: A URL with an all-caps word that has no join is not.
+		In: `curl https://example.org/README`, Want: false,
+	}, { // Test 34: A query value in lower case is not.
+		In: `curl "https://api.github.com/repos/o/r/releases?per_page=5"`, Want: false,
 	}}
 
 	for testNum, test := range tests {
