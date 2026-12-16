@@ -80,6 +80,14 @@ func TestReplayDocs(t *testing.T) {
 		Files: map[string]string{"README.md": shell, "docs/guide/getting-started.md": shell,
 			"docs/guide/getting-started-legacy.md": shell, "docs/Deprecated-API.md": shell},
 		Want: []string{"README.md", "docs/guide/getting-started.md"},
+	}, { // Test 14: a planning document names commands that do not exist yet,
+		// as usql's docs/BACKLOG.md does, so it is not read as instructions.
+		Files: map[string]string{"README.md": shell, "docs/BACKLOG.md": shell,
+			"docs/TODO.md": shell, "docs/plans/next.md": shell, "docs/rfcs/0001.md": shell},
+		Want: []string{"README.md"},
+	}, { // Test 15: the same document under a usage name is still read.
+		Files: map[string]string{"README.md": shell, "docs/USAGE.md": shell},
+		Want:  []string{"README.md", "docs/USAGE.md"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

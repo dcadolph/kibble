@@ -31,12 +31,14 @@ var replayNames = map[string]bool{
 // skipNames are documents that describe the project rather than instruct a
 // reader, so running their commands proves nothing about the docs a user
 // follows. Contributing guides in particular tell maintainers to run tests,
-// which is not what a reader is being asked to do.
+// which is not what a reader is being asked to do. A backlog or todo list
+// names commands that do not exist yet: usql's docs/BACKLOG.md ran \chart,
+// a planned command, and reported it as broken.
 var skipNames = map[string]bool{
 	"changelog": true, "contributing": true, "code_of_conduct": true,
 	"security": true, "license": true, "authors": true, "history": true,
 	"notice": true, "roadmap": true, "commercial": true, "architecture": true,
-	"skill": true, "agents": true, "claude": true,
+	"skill": true, "agents": true, "claude": true, "backlog": true, "todo": true,
 }
 
 // historyNames are documents that record what changed rather than how the
@@ -80,7 +82,7 @@ var skipPrefixes = []string{"claude", "agent", "skill", "adr-", "rfc-", "design"
 var skipDirs = map[string]bool{
 	".git": true, "node_modules": true, "vendor": true, "testdata": true,
 	"dist": true, "build": true, "public": true, "site": true, "target": true,
-	"adr": true, "decisions": true, "rfcs": true, "internal": true,
+	"adr": true, "decisions": true, "rfcs": true, "plans": true, "internal": true,
 	"dev": true, "development": true, "contributing": true, "maintainers": true,
 	"versioned_docs": true,
 }
