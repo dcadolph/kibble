@@ -247,6 +247,30 @@ reasons to stop reporting one root cause as several broken lines. Neither is evi
 of cause: a tool prints its own name in hints unrelated to why it failed. So they
 suppress the cascade without clearing the document, which is exactly `BLOCKED`.
 
+A `FAIL` has to show its evidence. A nonzero exit proves only that a line stopped, and
+a line stops for reasons that have nothing to do with the document: a lock file that
+moved, a prompt nobody answered, a container without a service. So a line or an install
+recipe that exits nonzero convicts the document only when its output carries a
+signature from a closed catalog, and the verdict detail names the signature and the
+line that matched. The catalog covers a flag, subcommand, or value the tool rejects,
+arguments it refuses, a module or a program the document never installs, a library
+the loader cannot find, a 404 on a URL the line writes, a host the line writes that
+does not resolve, a download that is not the archive format the line unpacks it as, a
+parse error naming a file the line passes, code that does not compile, a tool version
+outside the range the project pins, a setting the tool rejects, and a crash. The
+catalog is closed on purpose. Every signature is tied to a real documentation bug,
+each one ships with a near miss that must not match, and a new one needs a case of its
+own before it goes in. Without a match the line is `BLOCKED` with the reason
+`no-evidence`.
+
+Where a signature cannot separate a real failure from a false one, the line stays
+`FAIL`. That rule keeps three cases on the exit code alone: output kibble never saw
+because the step sent it to a log, output past what the session keeps, and an exit
+code no document calls expected, such as 126 or a death by signal. A fault signal
+(SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE) reads as a crash. A scoreboard of hand-judged
+verdicts gates every change to the catalog: a change ships only if it loses no real
+failure.
+
 A pass has to say what it was a pass against. When a documented line reads a file no
 documented step creates, kibble fabricates one, and only for prose extensions, since a
 faked `.json` or `.yaml` would change what the example means. Even so the exit that
