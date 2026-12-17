@@ -88,6 +88,27 @@ func TestReplayDocs(t *testing.T) {
 	}, { // Test 15: the same document under a usage name is still read.
 		Files: map[string]string{"README.md": shell, "docs/USAGE.md": shell},
 		Want:  []string{"README.md", "docs/USAGE.md"},
+	}, { // Test 16: translated trees beside the English one come after it.
+		Files: map[string]string{"README.md": shell, "docs/de/docs/a.md": shell,
+			"docs/en/docs/a.md": shell, "docs/es/docs/a.md": shell},
+		Want: []string{"README.md", "docs/en/docs/a.md", "docs/de/docs/a.md", "docs/es/docs/a.md"},
+	}, { // Test 17: translations beside untranslated pages, with no en tree,
+		// come after those pages, and a region tag counts.
+		Files: map[string]string{"README.md": shell, "docs/zh-CN/guide.md": shell,
+			"docs/de/guide.md": shell, "docs/guide.md": shell},
+		Want: []string{"README.md", "docs/guide.md", "docs/de/guide.md", "docs/zh-CN/guide.md"},
+	}, { // Test 18: a lone directory with a language tag for a name keeps its
+		// place, since it is no translation without a sibling.
+		Files: map[string]string{"README.md": shell, "docs/it/a.md": shell, "docs/z.md": shell},
+		Want:  []string{"README.md", "docs/it/a.md", "docs/z.md"},
+	}, { // Test 19: directories named for code languages are not translations.
+		Files: map[string]string{"README.md": shell, "docs/go/a.md": shell,
+			"docs/js/a.md": shell, "docs/z.md": shell},
+		Want: []string{"README.md", "docs/go/a.md", "docs/js/a.md", "docs/z.md"},
+	}, { // Test 20: a deeper file in a translated tree is still a translation.
+		Files: map[string]string{"README.md": shell, "docs/fr/a/b/c.md": shell,
+			"docs/ja/a.md": shell, "docs/x.md": shell},
+		Want: []string{"README.md", "docs/x.md", "docs/fr/a/b/c.md", "docs/ja/a.md"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
