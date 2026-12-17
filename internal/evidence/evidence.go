@@ -28,6 +28,9 @@ const (
 	UsageRejected Signature = "usage-rejected"
 	// MissingModule means a program could not import a module it needs.
 	MissingModule Signature = "missing-module"
+	// UnknownPackage means a registry has no package by the name the document
+	// installs.
+	UnknownPackage Signature = "unknown-package"
 	// Loader means the dynamic loader could not start a binary the document built.
 	Loader Signature = "loader"
 	// MissingTool means a documented step needs a program the document never installs.
@@ -62,6 +65,7 @@ var meanings = map[Signature]string{
 	ConflictingFlags:        "the docs combine settings the tool refuses together",
 	UsageRejected:           "the tool refused the arguments the docs pass",
 	MissingModule:           "a module the program needs is not installed",
+	UnknownPackage:          "the docs install a package the registry does not have",
 	Loader:                  "the binary cannot start because a library it links is missing",
 	MissingTool:             "a step needs a program the docs never install",
 	NotFoundURL:             "a URL the docs give does not exist",
@@ -109,6 +113,7 @@ var catalog = []struct {
 }{
 	{Loader, wording(reLoader)},
 	{MissingModule, wording(reMissingModule)},
+	{UnknownPackage, unknownPackage},
 	{UnknownFlag, wording(reUnknownFlag)},
 	{UnknownCommand, wording(reUnknownCommand)},
 	{InvalidValue, wording(reInvalidValue)},
@@ -208,6 +213,24 @@ func missingTool(lines []string, _ string, doc Context) (string, bool) {
 			continue
 		}
 		return l, true
+	}
+	return "", false
+}
+
+// reUnknownCrate matches cargo answering that its registry has no crate by a
+// name, capturing the name.
+var reUnknownCrate = regexp.MustCompile("could not find `([^`]+)` in registry `[^`]+`")
+
+// unknownPackage convicts when a registry has no package by a name the line
+// itself writes, so a dependency the project pulls in out of sight cannot
+// pass for a name the document got wrong.
+func unknownPackage(lines []string, cmd string, _ Context) (string, bool) {
+	words := strings.Fields(cmd)
+	for _, l := range lines {
+		m := reUnknownCrate.FindStringSubmatch(l)
+		if m != nil && slices.Contains(words, m[1]) {
+			return l, true
+		}
 	}
 	return "", false
 }

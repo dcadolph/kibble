@@ -318,6 +318,19 @@ func TestFind(t *testing.T) {
 	}, { // Test 65: a tool's own lowercase argument check names no setting.
 		Output: "error: path must be an absolute path\n",
 		Cmd:    "tool scan ./src",
+	}, { // Test 66: the ripgrep mutation installs a crate crates.io does not have.
+		Output: "    Updating crates.io index\n" +
+			"error: could not find `ripgreppp` in registry `crates-io` with version `*`\n",
+		Cmd:      "cargo install ripgreppp",
+		WantSig:  UnknownPackage,
+		WantLine: "error: could not find `ripgreppp` in registry `crates-io` with version `*`",
+		WantOK:   true,
+	}, { // Test 67: a crate the line never names is the project's, not the document's.
+		Output: "error: could not find `ripgreppp` in registry `crates-io` with version `*`\n",
+		Cmd:    "cargo install --path .",
+	}, { // Test 68: a crate name only inside a word the line writes is not that word.
+		Output: "error: could not find `rip` in registry `crates-io` with version `*`\n",
+		Cmd:    "cargo install ripgrep",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
