@@ -16,6 +16,7 @@ func TestCheckBrew(t *testing.T) {
 		Target     string
 		Taps       []Tap
 		Codes      map[string]int
+		Drop       []string
 		Err        error
 		WantStatus Status
 		WantURL    string
@@ -129,6 +130,33 @@ func TestCheckBrew(t *testing.T) {
 	}, { // Test 5: an unrecognized target shape is a skip.
 		Target:     "a/b",
 		WantStatus: StatusSkipped,
+	}, { // Test 6: the corpus run where fd's formula lookup dropped and the alias
+		// and cask namespaces answered 404. The dropped lookup could hold it.
+		Target:     "fd",
+		Drop:       []string{"formulae.brew.sh/api/formula/fd.json"},
+		WantStatus: StatusSkipped,
+	}, { // Test 7: a server error is no answer about the name either.
+		Target:     "fd",
+		Codes:      map[string]int{"formulae.brew.sh/api/formula/fd.json": 503},
+		WantStatus: StatusSkipped,
+	}, { // Test 8: a bare name core lacks, with the documented tap's lookup dropped.
+		Target:     "mytool",
+		Taps:       []Tap{{Name: "example/tap", Repo: "example/homebrew-tap"}},
+		Drop:       []string{"homebrew-tap/HEAD/Formula/mytool.rb"},
+		WantStatus: StatusSkipped,
+	}, { // Test 9: a cask the index lacks, with the documented tap's lookup dropped.
+		Target:     "cask:mytool",
+		Taps:       []Tap{{Name: "example/tap", Repo: "example/homebrew-tap"}},
+		Drop:       []string{"homebrew-tap/HEAD/Casks/mytool.rb"},
+		WantStatus: StatusSkipped,
+	}, { // Test 10: a cask the index and the documented tap both lack is broken.
+		Target:     "cask:mytool",
+		Taps:       []Tap{{Name: "example/tap", Repo: "example/homebrew-tap"}},
+		WantStatus: StatusFail,
+	}, { // Test 11: a tap name with one path dropped and the rest 404 is a skip.
+		Target:     "example/tap/mytool",
+		Drop:       []string{"homebrew-tap/HEAD/Aliases/mytool"},
+		WantStatus: StatusSkipped,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -138,6 +166,11 @@ func TestCheckBrew(t *testing.T) {
 				hit = append(hit, url)
 				if test.Err != nil {
 					return 0, test.Err
+				}
+				for _, frag := range test.Drop {
+					if strings.Contains(url, frag) {
+						return 0, errors.New("dial tcp: timeout")
+					}
 				}
 				for frag, code := range test.Codes {
 					if strings.Contains(url, frag) {

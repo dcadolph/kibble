@@ -47,21 +47,23 @@ func checkBrew(step InstallStep, fetch Fetcher) Result {
 	// A cask-flagged install is looked up in the cask namespace only, since
 	// formulas and casks are separate namespaces that happen to share names.
 	if name, ok := strings.CutPrefix(target, "cask:"); ok {
-		code, err := fetch.Status(
-			fmt.Sprintf("https://formulae.brew.sh/api/cask/%s.json", name))
+		answered := lookedUp(fetch, fmt.Sprintf("https://formulae.brew.sh/api/cask/%s.json", name))
+		if answered == found {
+			res.Status = StatusExists
+			res.Detail = "cask exists (install not attempted)"
+			return res
+		}
+		inTap, tapsAnswered := nameInTaps(name, step.Taps, fetch)
 		switch {
-		case err != nil:
-			// A network blip says nothing about the docs, so it is never
-			// an accusation.
+		case inTap:
+			res.Status = StatusExists
+			res.Detail = "cask exists in a documented tap (install not attempted)"
+		case answered == unanswered || !tapsAnswered:
+			// A lookup the network dropped says nothing about the docs, so it
+			// is never an accusation.
 			res.Status = StatusSkipped
 			res.Reason = ReasonUnreachable
 			res.Detail = "cask lookup unreachable"
-		case code >= 200 && code < 300:
-			res.Status = StatusExists
-			res.Detail = "cask exists (install not attempted)"
-		case nameInTaps(name, step.Taps, fetch):
-			res.Status = StatusExists
-			res.Detail = "cask exists in a documented tap (install not attempted)"
 		default:
 			res.Status = StatusFail
 			res.Detail = fmt.Sprintf("no cask named %q in the cask index or any documented tap", name)
@@ -100,32 +102,33 @@ func checkBrew(step InstallStep, fetch Fetcher) Result {
 		res.Detail = "unrecognized brew target"
 		return res
 	}
-	sawNotFound := false
+	allAnswered := true
 	for _, u := range urls {
-		code, err := fetch.Status(u)
-		if err != nil {
-			continue
-		}
-		switch {
-		case code >= 200 && code < 300:
+		switch lookedUp(fetch, u) {
+		case found:
 			res.Status = StatusExists
 			res.Detail = "formula exists (install not attempted)"
 			return res
-		case code == 404:
-			sawNotFound = true
+		case unanswered:
+			allAnswered = false
 		}
 	}
 	// A bare name absent from core can still live in a tap the document tells
 	// the reader to add, so a documented tap is checked before convicting.
-	if sawNotFound && len(parts) == 1 && nameInTaps(target, step.Taps, fetch) {
-		res.Status = StatusExists
-		res.Detail = "formula exists in a documented tap (install not attempted)"
-		return res
+	if len(parts) == 1 {
+		inTap, tapsAnswered := nameInTaps(target, step.Taps, fetch)
+		if inTap {
+			res.Status = StatusExists
+			res.Detail = "formula exists in a documented tap (install not attempted)"
+			return res
+		}
+		allAnswered = allAnswered && tapsAnswered
 	}
-	if sawNotFound {
-		// The name is absent from every namespace checked and from every tap
-		// the document adds. A reader running the documented line gets no such
-		// formula, so the line is broken.
+	if allAnswered {
+		// Every namespace checked and every tap the document adds answered
+		// that it has no such name. A reader running the documented line gets
+		// no such formula, so the line is broken. One lookup the network
+		// dropped could have been the one that holds it, so it convicts nothing.
 		res.Status = StatusFail
 		res.Detail = fmt.Sprintf(
 			"no formula, cask, or alias named %q in the checked namespaces or any documented tap", target)
@@ -137,10 +140,38 @@ func checkBrew(step InstallStep, fetch Fetcher) Result {
 	return res
 }
 
+// lookup is what one index lookup said about a name.
+type lookup int
+
+const (
+	// found means the index answered 2xx.
+	found lookup = iota
+	// absent means the index answered 404.
+	absent
+	// unanswered means the request failed or got any other status.
+	unanswered
+)
+
+// lookedUp asks the index at url about a name.
+func lookedUp(fetch Fetcher, url string) lookup {
+	code, err := fetch.Status(url)
+	switch {
+	case err != nil:
+		return unanswered
+	case code >= 200 && code < 300:
+		return found
+	case code == 404:
+		return absent
+	}
+	return unanswered
+}
+
 // nameInTaps reports whether a bare name resolves to a formula, cask, or alias
-// in any of the documented taps. Only a definitive 2xx counts, so a network
-// error leaves the name unresolved rather than falsely present.
-func nameInTaps(name string, taps []Tap, fetch Fetcher) bool {
+// in any of the documented taps, and whether every lookup got an answer. Only
+// a definitive 2xx counts as present, and a lookup the network dropped leaves
+// the name neither present nor absent.
+func nameInTaps(name string, taps []Tap, fetch Fetcher) (inTap, answered bool) {
+	answered = true
 	for _, tap := range taps {
 		if tap.Repo == "" {
 			continue
@@ -152,12 +183,15 @@ func nameInTaps(name string, taps []Tap, fetch Fetcher) bool {
 			fmt.Sprintf("%s/%s.rb", base, name),
 			fmt.Sprintf("%s/Aliases/%s", base, name),
 		} {
-			if code, err := fetch.Status(u); err == nil && code >= 200 && code < 300 {
-				return true
+			switch lookedUp(fetch, u) {
+			case found:
+				return true, true
+			case unanswered:
+				answered = false
 			}
 		}
 	}
-	return false
+	return false, answered
 }
 
 // tapRepo returns the GitHub repository holding the formulas of the tap name:
