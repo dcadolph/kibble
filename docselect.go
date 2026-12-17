@@ -1,14 +1,15 @@
 package main
 
 import (
-	"github.com/dcadolph/kibble/internal/config"
-	"github.com/dcadolph/kibble/internal/docblock"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/dcadolph/kibble/internal/config"
+	"github.com/dcadolph/kibble/internal/docblock"
 )
 
 // replayDirs are the directories whose documents are replayed alongside the
@@ -156,14 +157,18 @@ func holdsMarkdown(dir string) bool {
 // replayDocs returns the documents whose examples are replayed, as paths
 // relative to dir, with the README first. Selection is conservative on
 // purpose: a document kibble runs by mistake spends a container and reports a
-// failure about instructions nobody was following.
+// failure about instructions nobody was following. Translated trees come after
+// every original, because a run reads only the first maxReplayDocs documents
+// and a site such as fastapi's, with docs/de sorting before docs/en, otherwise
+// spent the whole budget on German copies and never reached the English pages.
 func replayDocs(dir, readme string, cfg *config.ExamplesConfig) []string {
 	if dir == "" {
 		return []string{readme}
 	}
 	out := []string{readme}
 	seen := map[string]bool{readme: true}
-	var found []string
+	var found, translated []string
+	var langDirs []string
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -178,6 +183,9 @@ func replayDocs(dir, readme string, cfg *config.ExamplesConfig) []string {
 			}
 			if path != dir && staleVersionDir(filepath.Dir(path), d.Name()) {
 				return filepath.SkipDir
+			}
+			if path != dir && translationDir(filepath.Dir(path), d.Name()) {
+				langDirs = append(langDirs, filepath.ToSlash(rel)+"/")
 			}
 			return nil
 		}
@@ -196,17 +204,76 @@ func replayDocs(dir, readme string, cfg *config.ExamplesConfig) []string {
 		if !hasShellBlock(filepath.Join(dir, rel)) {
 			return nil
 		}
+		if underAny(filepath.ToSlash(rel), langDirs) {
+			translated = append(translated, rel)
+			return nil
+		}
 		found = append(found, rel)
 		return nil
 	})
 	sort.Strings(found)
-	for _, f := range found {
+	sort.Strings(translated)
+	for _, f := range append(found, translated...) {
 		if !seen[f] {
 			seen[f] = true
 			out = append(out, f)
 		}
 	}
 	return applyDocRules(out, readme, cfg)
+}
+
+// translationLangs are the language tags documentation sites name their
+// translated trees with. English is left out because it is the source the
+// others are translated from, and tags that double as common directory names
+// for code, such as go, js, or ts, are left out too.
+var translationLangs = map[string]bool{
+	"ar": true, "az": true, "bg": true, "bn": true, "ca": true, "cs": true, "da": true,
+	"de": true, "el": true, "es": true, "et": true, "fa": true, "fi": true, "fr": true,
+	"he": true, "hi": true, "hu": true, "hy": true, "id": true, "it": true, "ja": true,
+	"ko": true, "lt": true, "lv": true, "ms": true, "nl": true, "no": true, "pl": true,
+	"pt": true, "ro": true, "ru": true, "sk": true, "sl": true, "sr": true, "sv": true,
+	"ta": true, "th": true, "tr": true, "uk": true, "ur": true, "uz": true, "vi": true,
+	"zh": true,
+}
+
+// langTag reports whether a directory name is a translation language tag,
+// alone or with a region or script, such as de, pt-BR, zh_CN, or zh-hant.
+func langTag(name string) bool {
+	lang, _, _ := strings.Cut(strings.ToLower(name), "-")
+	lang, _, _ = strings.Cut(lang, "_")
+	return translationLangs[lang] && len(name) <= 7
+}
+
+// translationDir reports whether the directory name under parent holds a
+// translated copy of the docs. A lone directory that happens to carry a
+// language tag, such as it for integration tests, is not one: the name counts
+// only beside at least one other translation, as docs/de sits beside docs/es.
+func translationDir(parent, name string) bool {
+	if !langTag(name) {
+		return false
+	}
+	ents, err := os.ReadDir(parent)
+	if err != nil {
+		return false
+	}
+	n := 0
+	for _, e := range ents {
+		if e.IsDir() && langTag(e.Name()) {
+			n++
+		}
+	}
+	return n >= 2
+}
+
+// underAny reports whether the slash-separated path rel sits under one of the
+// directory prefixes, each of which ends in a slash.
+func underAny(rel string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(rel, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // isInstallDoc reports whether a document's base name marks it as install
