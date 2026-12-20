@@ -25,6 +25,7 @@ const (
 	ReasonAlreadyProven      = verdict.ReasonAlreadyProven
 	ReasonCheckoutState      = verdict.ReasonCheckoutState
 	ReasonDependsOnSkipped   = verdict.ReasonDependsOnSkipped
+	ReasonDependsOnUnrun     = verdict.ReasonDependsOnUnrun
 	ReasonEnvironmentChanged = verdict.ReasonEnvironmentChanged
 	ReasonInheritedState     = verdict.ReasonInheritedState
 	ReasonInteractive        = verdict.ReasonInteractive

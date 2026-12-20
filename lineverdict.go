@@ -119,6 +119,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		// condition kibble can forgive, whatever else it printed first.
 		lr.Status = StatusFail
 		lr.Detail = fmt.Sprintf("crashed with exit %d: %s", o.code, tail)
+		lr.sig, lr.sigLine, _ = findSignature(lr.Cmd, o)
 	case o.code == 127 || reNoExec.MatchString(o.output) ||
 		missingCommandName(lr.Cmd, o.output) != "":
 		lr.Status = StatusSkipped
@@ -361,9 +362,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 // sent it to a log, output the session cut short, and an exit code no
 // document calls expected, such as 126 or a death by signal.
 func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
-	urls, hosts := evidence.Literals(lr.Cmd)
-	doc := evidence.Context{Tools: o.tools, URLs: urls, Hosts: hosts, Code: o.code}
-	sig, line, ok := evidence.Find(o.output, lr.Cmd, doc)
+	sig, line, ok := findSignature(lr.Cmd, o)
 	if !ok {
 		if unread := unreadExit(o); unread != "" {
 			lr.Status = StatusFail
@@ -378,7 +377,16 @@ func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
 	}
 	lr.Status = StatusFail
 	lr.Detail = fmt.Sprintf("exited %d: %s: %s", o.code, sig.Meaning(), line)
+	lr.sig, lr.sigLine = sig, line
 	return lr
+}
+
+// findSignature reads a line's output against the evidence catalog, with what
+// the document says about the line.
+func findSignature(cmd string, o lineOutcome) (evidence.Signature, string, bool) {
+	urls, hosts := evidence.Literals(cmd)
+	doc := evidence.Context{Tools: o.tools, URLs: urls, Hosts: hosts, Code: o.code}
+	return evidence.Find(o.output, cmd, doc)
 }
 
 // unreadExit says why a nonzero exit with no signature still convicts, or

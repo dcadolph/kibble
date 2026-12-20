@@ -138,6 +138,9 @@ const (
 	ReasonMissingDependency Reason = "missing-dependency"
 	// ReasonDependsOnSkipped marks a command that follows a skipped one.
 	ReasonDependsOnSkipped Reason = "depends-on-skipped"
+	// ReasonDependsOnUnrun marks a failure on a name a block the plan left out
+	// writes or creates, so the failure is that block not running.
+	ReasonDependsOnUnrun Reason = "depends-on-unrun"
 	// ReasonAlreadyProven marks a command the install smoke test already covered.
 	ReasonAlreadyProven Reason = "already-proven"
 	// ReasonNoOutputNonzero marks a quiet nonzero exit, as a search does on no

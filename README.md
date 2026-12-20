@@ -319,6 +319,11 @@ verdict claims the documented step works:
   the same tool's later lines in that document read the checkout's project and not the
   one the document creates, so their failures and their documented nonzero exits read
   `checkout-state` as well. A usage error or a crash still stands.
+- `BLOCKED` with the reason `depends-on-unrun` means a line that would have been a plain
+  `FAIL` failed on a name a block kibble did not run writes or creates: the module of a
+  project an unrun `uv init` makes, or a package an unrun `uv add` installs. The failure
+  is that block not running. Only a failure whose evidence names something can tie to an
+  unrun block, so any other failure after unrun blocks still stands.
 - A document whose first runnable block creates a project, such as `uv init`,
   `go mod init`, `cargo new`, or `npm create`, runs in an empty directory instead of the
   checkout, as its reader would, with the tools still installed. Its results say
@@ -373,7 +378,7 @@ verdict, since registries lag tags by design.
 A verifier is worth exactly what its false positives and false negatives are worth, so
 both are pinned and enforced weekly against real repositories.
 
-`corpus/repos.tsv` holds ripgrep, fd, glow, nodemon, httpie, and rich-cli, each at a
+`corpus/repos.tsv` holds ripgrep, fd, glow, nodemon, httpie, rich-cli, and typer, each at a
 fixed commit with the verdict counts a person read the documentation and verified by
 hand. A scheduled run fails when any count moves, because a moved count means kibble's
 judgment changed and the repository did not.
@@ -393,6 +398,7 @@ fd: 5,0,0 as expected
 glow: 5,0,0 as expected
 httpie: 0,0,0 as expected
 rich-cli: 3,0,0 as expected
+typer: 3,0,0 as expected
 ripgrep: FAIL=1 naming ripgreppp as expected
 rich-cli: FAIL=1 naming richhh as expected
 ripgrep: GAP=1 naming READMEE.md as expected

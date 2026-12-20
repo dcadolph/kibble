@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/sandbox"
 )
@@ -68,6 +69,10 @@ type lineResult struct {
 	Setup bool
 	// output is what the line printed, kept for dependency analysis.
 	output string
+	// sig is the signature that convicted the line, empty for any other
+	// verdict, and sigLine is the line of output it matched.
+	sig     evidence.Signature
+	sigLine string
 	// cwd is the directory the line ran in, empty when the session did not say.
 	cwd string
 }

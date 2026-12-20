@@ -449,3 +449,51 @@ func Literals(cmd string) (urls, hosts []string) {
 	}
 	return urls, hosts
 }
+
+var (
+	// rePythonModule captures the module Python could not import.
+	rePythonModule = regexp.MustCompile(`No module named '([^']+)'`)
+	// reNodeModule captures the module or package Node could not resolve.
+	reNodeModule = regexp.MustCompile(`Cannot find (?:module|package) '([^']+)'`)
+)
+
+// Subject returns the name a signature's matched line says is missing: the
+// module a program could not import, the program a step could not run, or the
+// package a registry does not have. A Python module is named by its top-level
+// package and a Node one by its package, since that is what a setup step
+// installs or creates. It is empty for a signature that names nothing, and
+// for a relative or absolute Node path, which names a file and not a package.
+func Subject(sig Signature, line string) string {
+	switch sig {
+	case MissingModule:
+		if m := rePythonModule.FindStringSubmatch(line); m != nil {
+			top, _, _ := strings.Cut(m[1], ".")
+			return top
+		}
+		if m := reNodeModule.FindStringSubmatch(line); m != nil {
+			return nodePackage(m[1])
+		}
+	case MissingTool:
+		if m := reMissingTool.FindStringSubmatch(line); m != nil {
+			return m[1] + m[2] + m[3]
+		}
+	case UnknownPackage:
+		if m := reUnknownCrate.FindStringSubmatch(line); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// nodePackage returns the package a Node module specifier names, or empty for
+// a path.
+func nodePackage(spec string) string {
+	if strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") {
+		return ""
+	}
+	parts := strings.Split(spec, "/")
+	if strings.HasPrefix(spec, "@") && len(parts) > 1 {
+		return parts[0] + "/" + parts[1]
+	}
+	return parts[0]
+}

@@ -6,8 +6,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dcadolph/kibble/internal/docblock"
+	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/shell"
 )
@@ -169,6 +172,13 @@ func resolveDependentFailures(run *exampleRun, plan *kplan.Plan) {
 				l.Reason = ReasonDependsOnSkipped
 				l.Detail = fmt.Sprintf("failed naming `%s`, which the documents show in a block kibble "+
 					"did not run", cited)
+				continue
+			}
+			if subject, unrun := unrunSubject(*l, plan.Unrun); subject != "" {
+				l.Status = StatusBlocked
+				l.Reason = ReasonDependsOnUnrun
+				l.Detail = fmt.Sprintf("failed on %s, which `%s` names in a block kibble did not run: %s",
+					subject, unrun, l.Detail)
 				continue
 			}
 			if word := skippedProvider(s.Lines[:li], l.output); word != "" {
@@ -609,4 +619,56 @@ func namedSiblingNotRun(output string, bins map[string]bool, passed map[string]b
 		}
 	}
 	return ""
+}
+
+// unrunSubject returns the name a convicted line failed on and the unrun
+// command that names it, when one does. typer's packaging tutorial runs
+// `typer rick_portal_gun.main` after `uv init --package rick-portal-gun` and
+// `uv sync`, and with those left out of the plan the missing module was the
+// unrun setup, not the document. Only a signature with a subject can tie a
+// failure to a block, so a failure on anything else still convicts: an
+// unrelated failure after left-out blocks is evidence like any other. Names
+// are compared with hyphens and underscores alike, since uv makes the module
+// rick_portal_gun of the project rick-portal-gun, and as whole words, so the
+// project a scaffold names, the package an add installs, and the directory a
+// path enters each count.
+func unrunSubject(l lineResult, unrun []string) (subject, cmd string) {
+	if l.Status != StatusFail || l.sig == "" {
+		return "", ""
+	}
+	subject = evidence.Subject(l.sig, l.sigLine)
+	words := nameWords(subject)
+	if len(words) == 0 {
+		return "", ""
+	}
+	want := words[len(words)-1]
+	// A left-out block can be a drawing of a file tree, whose lines name the
+	// subject too, so a line that reads as a command is the better one to cite.
+	var drawn string
+	for _, u := range unrun {
+		if !slices.Contains(nameWords(u), want) {
+			continue
+		}
+		if first, _ := utf8.DecodeRuneInString(u); unicode.IsLetter(first) {
+			return subject, u
+		}
+		if drawn == "" {
+			drawn = u
+		}
+	}
+	if drawn != "" {
+		return subject, drawn
+	}
+	return "", ""
+}
+
+// nameWords splits text into the names it holds, lowercased with hyphens read
+// as underscores. Anything that cannot be part of a package, module, or
+// project name separates them, so a path, a module path, or a dotted import
+// gives each part as a word.
+func nameWords(text string) []string {
+	norm := strings.ReplaceAll(strings.ToLower(text), "-", "_")
+	return strings.FieldsFunc(norm, func(r rune) bool {
+		return r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	})
 }

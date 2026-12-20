@@ -643,6 +643,17 @@ out, so typer's tutorial lost `uv init`, `uv add`, and `uv sync` and then failed
 package they make. The same pinned uv bootstraps a documented `uv tool install`. A session
 whose uv install fails has no verdict.
 
+A block the plan leaves out can still be why a later line fails. When a convicted line's
+evidence names something, the module a program could not import, the program a step could
+not run, or the package a registry does not have, and an unrun line names it too, the
+verdict is `BLOCKED` with the reason `depends-on-unrun`. Names compare as whole words with
+hyphens and underscores alike, since `uv init --package rick-portal-gun` makes the module
+`rick_portal_gun`, and a path or module path gives each part as a word, so the project a
+scaffold names, the package an add installs, and the directory a line enters all count.
+A failure whose evidence names nothing, or names something no unrun line does, still
+convicts: an unrelated failure after a long tutorial's skipped blocks is evidence like any
+other.
+
 ## Drift, in both directions
 
 After a successful install, kibble compares the documentation against the binary itself.
