@@ -72,8 +72,25 @@ type lineOutcome struct {
 	tools []string
 }
 
-// sessionRepoDir is the directory every document's shell starts in.
+// sessionRepoDir is the checkout, where a document's shell starts unless the
+// document creates a project.
 const sessionRepoDir = "/work/repo"
+
+// freshProjectDir is the empty directory a document that creates a project
+// starts in.
+const freshProjectDir = "/work/fresh"
+
+// freshLabel names a session run in freshProjectDir wherever a result is
+// reported, so a reader knows the checkout was not where it ran.
+const freshLabel = "fresh project"
+
+// startDir returns the directory a step's document started in.
+func startDir(s kplan.PlanStep) string {
+	if s.Fresh {
+		return freshProjectDir
+	}
+	return sessionRepoDir
+}
 
 var (
 	// reWorkspaceMember matches the line uv prints when a new project joins a
@@ -122,7 +139,7 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 	absent := map[string]bool{}
 	var chunk []string
 	aborted, done, noBin := false, false, false
-	pkgCode, buildCode := 0, 0
+	pkgCode, buildCode, uvCode := 0, 0, 0
 	var buildTail []string
 	cut := false
 	keep := func(s string) {
@@ -150,6 +167,10 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 		case strings.Contains(line, "KIBBLE-PKGS CODE="):
 			_, code, _ := markerTail(line, "KIBBLE-PKGS CODE=")
 			pkgCode, _ = strconv.Atoi(strings.TrimSpace(code))
+			chunk, cut = nil, false
+		case strings.Contains(line, "KIBBLE-UV CODE="):
+			_, code, _ := markerTail(line, "KIBBLE-UV CODE=")
+			uvCode, _ = strconv.Atoi(strings.TrimSpace(code))
 			chunk, cut = nil, false
 		case strings.Contains(line, "KIBBLE-BUILD CODE="):
 			_, code, _ := markerTail(line, "KIBBLE-BUILD CODE=")
@@ -231,6 +252,18 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 	if pkgCode != 0 && res.Status == StatusVerified {
 		res.Detail += "; package install failed"
 	}
+	if plan.Uv {
+		res.Uv = uvVersion
+	}
+	if uvCode != 0 {
+		// The lines still carry what ran, for the triage listing. A document
+		// that calls uv was run without it, so what its lines did says
+		// nothing about the document.
+		res.Status = StatusError
+		res.Detail = fmt.Sprintf("kibble could not install uv %s, which the documents call, "+
+			"so the examples have no verdict", uvVersion)
+		return res
+	}
 	if !done && !end.expired && unsettled(plan, outcomes) {
 		// The lines still carry what ran, for the triage listing, but the
 		// session as a whole has no verdict: a container that dies with budget
@@ -293,7 +326,7 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 		roots[r] = true
 	}
 	for _, s := range plan.Steps {
-		es := exampleStep{ID: s.ID, Doc: s.Doc, Heading: s.Heading}
+		es := exampleStep{ID: s.ID, Doc: s.Doc, Heading: s.Heading, Fresh: s.Fresh}
 		section := fmt.Sprintf("%s\x00%s\x00%d", s.Doc, s.Heading, s.Details)
 		for i, l := range s.Lines {
 			key := fmt.Sprintf("%s:%d", s.ID, i)
@@ -348,7 +381,7 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				// silence from one of its lines is kibble's blind spot rather
 				// than the command's.
 				o.logged = s.Background
-				o.inherited = o.cwd != "" && o.cwd != sessionRepoDir && !entered[section]
+				o.inherited = o.cwd != "" && o.cwd != startDir(s) && !entered[section]
 				o.creators = pending[s.Doc]
 				if bin, _ := kplan.InvokedBinary(docblock.Flatten(l.Cmd), bins); bin != "" {
 					o.ownProject = kplan.CommandEcosystem[bin] != ""
@@ -590,8 +623,12 @@ func plural(n int, one, many string) string {
 // b41 is a different block in every document. The document leads when the step
 // carries one.
 func stepName(s exampleStep) string {
-	if s.Doc == "" {
-		return s.ID
+	name := s.ID
+	if s.Doc != "" {
+		name = s.Doc + " " + s.ID
 	}
-	return s.Doc + " " + s.ID
+	if s.Fresh {
+		name += " (" + freshLabel + ")"
+	}
+	return name
 }

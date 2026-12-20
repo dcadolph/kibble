@@ -624,6 +624,25 @@ fact. Questions about the tool itself, `--version` and `--help`, still run. To h
 watcher actually verified rather than skipped, give it `background: true` and a
 `readyLog`, which is the one thing kibble cannot infer.
 
+Some documents start a project rather than work in one. A document whose first runnable
+block runs a scaffold, `uv init`, `go mod init`, `cargo new` or `cargo init`, `poetry new`
+or `poetry init`, an `init` or `create` from npm, pnpm, yarn, or bun, or an `npx create-`
+package, runs in an empty directory instead of the checkout. Run in the checkout, typer's
+packaging tutorial and goreleaser's quick start each met the repository's own project
+instead of the one they create, and the result said nothing about either document. Only
+the working directory changes: the installed tools stay, the directory is not a git
+repository, as a reader's new directory is not, and the planner reads the document as if
+the checkout held nothing, so a file it names is checked for at run time rather than
+assumed. A block that only installs is passed over in finding the first runnable one.
+Every result from such a document says "fresh project".
+
+A document that calls `uv` or `uvx` gets a pinned uv, installed before anything runs from
+the release's static archive and checked against its published checksum, and the evidence
+records the version. Without it the planner knew no `uv` command and left every uv block
+out, so typer's tutorial lost `uv init`, `uv add`, and `uv sync` and then failed on the
+package they make. The same pinned uv bootstraps a documented `uv tool install`. A session
+whose uv install fails has no verdict.
+
 ## Drift, in both directions
 
 After a successful install, kibble compares the documentation against the binary itself.

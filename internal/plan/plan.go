@@ -30,6 +30,9 @@ type Plan struct {
 	Binaries []string `json:"binaries,omitempty"`
 	// Packages are Debian packages installed before any step runs.
 	Packages []string `json:"packages,omitempty"`
+	// Uv reports that a document calls uv or uvx, so the session installs the
+	// pinned uv before anything runs and those commands count as known.
+	Uv bool `json:"uv,omitempty"`
 	// Env is extra environment exported for the whole session.
 	Env map[string]string `json:"env,omitempty"`
 	// Fixtures are files written into the workdir before any step runs.
@@ -111,6 +114,10 @@ type PlanStep struct {
 	Lines []PlanLine `json:"lines"`
 	// Background runs the step behind the session and kills it at the end.
 	Background bool `json:"background,omitempty"`
+	// Fresh marks a step of a document whose first runnable block creates a
+	// project. Such a document runs in an empty directory rather than in the
+	// checkout, as its reader would, with the tools still installed.
+	Fresh bool `json:"fresh,omitempty"`
 	// ReadyLog is output that marks a background step ready.
 	ReadyLog string `json:"readyLog,omitempty"`
 }
@@ -216,13 +223,18 @@ func (r *Recognizer) provides(flat string) string {
 func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanInstall, cfg *config.ExamplesConfig, rec *Recognizer) *Plan {
 	p := &Plan{Repo: repo, Installs: installs, Binaries: binaries,
 		NotFoundCodes: docblock.NotFoundCodes(markdown), RootGoFiles: rootGoFiles(dir), Roots: rootEntries(dir)}
+	fresh := startsProject(markdown, rec)
+	tree, module := repoTree(dir), moduledPath(dir)
+	if fresh {
+		tree, module = map[string]bool{}, ""
+	}
 	pl := &planner{
 		rec:      rec,
 		plan:     p,
 		binaries: map[string]bool{},
 		provided: map[string]bool{},
-		tree:     repoTree(dir),
-		module:   moduledPath(dir),
+		tree:     tree,
+		module:   module,
 		created:  map[string]bool{},
 		badVars:  map[string]bool{},
 		setVars:  map[string]bool{},
@@ -253,6 +265,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 		}
 	}
 	pl.plan.Settings = DocumentedSettingNames(markdown)
+	p.Uv = callsUv(markdown)
 	pl.findingSubs = maps.Clone(findingSubs)
 	for _, sub := range describedAsLinter(markdown) {
 		pl.findingSubs[sub] = true
@@ -302,6 +315,9 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 	sort.Strings(p.Packages)
 	pl.spreadNonzeroOK()
 	pl.flagNonzeroOK()
+	for i := range p.Steps {
+		p.Steps[i].Fresh = fresh
+	}
 	return p
 }
 
@@ -941,6 +957,7 @@ func (pl *planner) qualifies(lines []string) bool {
 		}
 		switch {
 		case knownCommands[first], pl.binaries[first], pl.provided[first], provided[first]:
+		case pl.plan.Uv && uvCommands[first]:
 		case packageTools[first] != "":
 			pl.packages[packageTools[first]] = true
 		case !hasProgram && reAssignPrefix.MatchString(flat) &&
@@ -1021,6 +1038,7 @@ func (p *Plan) Merge(doc string, other *Plan) {
 	}
 	p.Binaries = mergeUnique(p.Binaries, other.Binaries)
 	p.Packages = mergeUnique(p.Packages, other.Packages)
+	p.Uv = p.Uv || other.Uv
 	p.Settings = mergeUnique(p.Settings, other.Settings)
 	for _, c := range other.NotFoundCodes {
 		if !slices.Contains(p.NotFoundCodes, c) {

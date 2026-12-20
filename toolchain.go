@@ -83,7 +83,7 @@ fi`,
 	"uv-install": {
 		Ecosystem: "python",
 		BinDir:    `"$HOME/.local/bin"`,
-		Bootstrap: "pip install --quiet --root-user-action=ignore uv",
+		Bootstrap: uvInstall,
 	},
 }
 

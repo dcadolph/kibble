@@ -1132,8 +1132,8 @@ func TestQualifies(t *testing.T) {
 
 // TestPlanNeed checks that a file the planner sees no line create no longer
 // skips the line. The line runs and carries the file, so the session can say
-// whether it exists. uv's marimo guide creates its notebook in a block the plan
-// leaves out, which the line carries too, since that block never runs.
+// whether it exists. A notebook created in a block the plan leaves out is
+// carried too, since that block never runs.
 func TestPlanNeed(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -1142,8 +1142,8 @@ func TestPlanNeed(t *testing.T) {
 		WantNeed      string
 		WantUnplanned string
 		WantSkip      string
-	}{{ // Test 0: uv's marimo guide, where the notebook comes from an unplanned block.
-		Markdown: "```console\n$ uvx marimo edit my_notebook.py\n```\n\n" +
+	}{{ // Test 0: the notebook comes from a block the plan leaves out.
+		Markdown: "```console\n$ marimo edit my_notebook.py\n```\n\n" +
 			"```console\n$ uv add --script my_notebook.py numpy\n```\n",
 		WantNeed: "my_notebook.py", WantUnplanned: "the code block at line 2",
 	}, { // Test 1: a bare output fence is named by its location, not its first output line.
@@ -1729,5 +1729,68 @@ func TestArrowNotation(t *testing.T) {
 				t.Errorf("planned lines mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// TestCallsUv checks that only a shell block running uv or uvx marks a
+// document as needing the pinned uv.
+func TestCallsUv(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Markdown   string
+		WantResult bool
+	}{{ // Test 0: a prompted uv line.
+		Markdown: "```console\n$ uv init --package rick-portal-gun\n```\n", WantResult: true,
+	}, { // Test 1: uvx behind an assignment.
+		Markdown: "```sh\nFOO=1 uvx library-skills\n```\n", WantResult: true,
+	}, { // Test 2: uv after another command in a pipeline list.
+		Markdown: "```sh\ncd app && uv sync\n```\n", WantResult: true,
+	}, { // Test 3: uv named only in prose.
+		Markdown: "Install with uv, the package manager.\n", WantResult: false,
+	}, { // Test 4: uv inside a Python block is not a command.
+		Markdown: "```python\nuv = 3\n```\n", WantResult: false,
+	}, { // Test 5: no shell block at all.
+		Markdown: "", WantResult: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, callsUv(test.Markdown)); diff != "" {
+				t.Errorf("callsUv mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestPlanUvBlocks checks that a document's uv blocks are planned rather than
+// left out, as typer's packaging tutorial lost `uv init` and `uv sync` when
+// nothing provided uv.
+func TestPlanUvBlocks(t *testing.T) {
+	t.Parallel()
+	md := "```console\n$ uv init --package rick-portal-gun\n```\n\n" +
+		"```console\n$ uv sync\n```\n\n" +
+		"```console\n$ typer rick_portal_gun.main utils docs --output README.md\n```\n"
+	plan := BuildPlan("typer", "", md, []string{"typer"}, nil, nil, testRecognizer())
+	if !plan.Uv {
+		t.Error("plan does not ask for uv")
+	}
+	var got []string
+	for _, s := range plan.Steps {
+		for _, l := range s.Lines {
+			got = append(got, l.Cmd)
+		}
+	}
+	want := []string{"uv init --package rick-portal-gun", "uv sync",
+		"typer rick_portal_gun.main utils docs --output README.md"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("planned lines mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string(nil), plan.Unrun); diff != "" {
+		t.Errorf("unrun mismatch (-want +got):\n%s", diff)
+	}
+	other := &Plan{Uv: false}
+	other.Merge("a.md", plan)
+	if !other.Uv {
+		t.Error("merge dropped the uv flag")
 	}
 }

@@ -105,6 +105,7 @@ var notDocumentedBinary = map[string]bool{
 	"apt": true, "apt-get": true, "yum": true, "dnf": true, "pacman": true,
 	"brew": true, "snap": true, "nix": true, "port": true, "scoop": true,
 	"choco": true, "winget": true, "docker": true, "gem": true, "pipx": true,
+	"uvx": true,
 }
 
 // englishStopwords are common words that begin prose sentences inside code
@@ -193,4 +194,35 @@ func InvokedBinary(flat string, binaries map[string]bool) (string, string) {
 		return c.Name(), sub
 	}
 	return "", ""
+}
+
+// uvCommands are the commands the pinned uv provides.
+var uvCommands = map[string]bool{"uv": true, "uvx": true}
+
+// callsUv reports whether a shell block in the document runs uv or uvx. The
+// session installs a pinned uv for such a document, so its uv lines run
+// instead of being left out as commands nothing provides: typer's packaging
+// tutorial starts with `uv init`, `uv add` and `uv sync`, and with them left
+// out its later lines read a package that was never installed.
+func callsUv(markdown string) bool {
+	for _, block := range docblock.CodeBlocks(markdown) {
+		if block.Span || !docblock.ShellLangs[block.Lang] {
+			continue
+		}
+		for _, ln := range docblock.LogicalLines(docblock.PrepareLines(block.Lines)) {
+			flat := strings.TrimSpace(docblock.Flatten(ln))
+			if parsed, ok := shell.Parse(flat); ok {
+				for _, c := range parsed.Cmds {
+					if uvCommands[shell.Invoked(c).Name()] {
+						return true
+					}
+				}
+				continue
+			}
+			if uvCommands[shell.FirstWord(flat)] {
+				return true
+			}
+		}
+	}
+	return false
 }

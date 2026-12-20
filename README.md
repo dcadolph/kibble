@@ -319,6 +319,12 @@ verdict claims the documented step works:
   the same tool's later lines in that document read the checkout's project and not the
   one the document creates, so their failures and their documented nonzero exits read
   `checkout-state` as well. A usage error or a crash still stands.
+- A document whose first runnable block creates a project, such as `uv init`,
+  `go mod init`, `cargo new`, or `npm create`, runs in an empty directory instead of the
+  checkout, as its reader would, with the tools still installed. Its results say
+  "fresh project".
+- When a document calls `uv` or `uvx`, the session installs a pinned uv first, checked
+  against the release's published checksum, and the evidence records its version.
 - `BLOCKED` with the reason `environment-changed` means a line crashed and afterwards
   the documented tool failed `--version`, though it passed when the session began.
   Something the session ran changed the environment the tool runs from, as a project

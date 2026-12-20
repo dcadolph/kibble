@@ -38,6 +38,9 @@ type exampleStep struct {
 	Doc string
 	// Heading is the section heading the block appears under.
 	Heading string
+	// Fresh marks a step whose document ran in an empty directory rather
+	// than in the checkout.
+	Fresh bool
 	// Lines are the line outcomes in documented order.
 	Lines []lineResult
 }
