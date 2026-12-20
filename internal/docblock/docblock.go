@@ -431,9 +431,12 @@ func PrepareLines(raw []string) []string {
 	if prompted {
 		var out []string
 		cont := false
+		cds := UnpromptedCds(raw)
 		for _, l := range raw {
 			t := strings.TrimSpace(l)
 			switch {
+			case cds[t] && !cont:
+				out = append(out, t)
 			case strings.HasPrefix(t, "$ "):
 				c := strings.TrimPrefix(t, "$ ")
 				out = append(out, c)

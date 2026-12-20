@@ -26,6 +26,7 @@ const (
 	ReasonCheckoutState      = verdict.ReasonCheckoutState
 	ReasonDependsOnSkipped   = verdict.ReasonDependsOnSkipped
 	ReasonDependsOnUnrun     = verdict.ReasonDependsOnUnrun
+	ReasonUnrenderedInclude  = verdict.ReasonUnrenderedInclude
 	ReasonEnvironmentChanged = verdict.ReasonEnvironmentChanged
 	ReasonInheritedState     = verdict.ReasonInheritedState
 	ReasonInteractive        = verdict.ReasonInteractive

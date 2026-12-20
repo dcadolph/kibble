@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -110,6 +111,55 @@ func TestClassifyExampleUnrun(t *testing.T) {
 			got := []any{l.Status, l.Reason}
 			if diff := cmp.Diff([]any{test.WantStatus, test.WantReason}, got); diff != "" {
 				t.Errorf("verdict mismatch (-want +got):\n%s\ndetail: %s", diff, l.Detail)
+			}
+		})
+	}
+}
+
+// TestClassifyExampleIncludes checks that a missing module in a document that
+// gives its code through an include reads BLOCKED unrendered-include ahead of
+// the unrun rule, that any other failure there still convicts, and that the
+// result counts the documents.
+func TestClassifyExampleIncludes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Includes   bool
+		Output     string
+		WantStatus Status
+		WantReason Reason
+		WantCount  bool
+	}{{ // Test 0: typer's mycli line.
+		Includes: true, Output: "ModuleNotFoundError: No module named 'mycli'",
+		WantStatus: StatusBlocked, WantReason: ReasonUnrenderedInclude, WantCount: true,
+	}, { // Test 1: another signature still convicts.
+		Includes: true, Output: "error: unrecognized arguments: --nope",
+		WantStatus: StatusFail, WantReason: "", WantCount: true,
+	}, { // Test 2: without includes the unrun rule reads it.
+		Includes: false, Output: "ModuleNotFoundError: No module named 'mycli'",
+		WantStatus: StatusBlocked, WantReason: ReasonDependsOnUnrun, WantCount: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			plan := &kplan.Plan{
+				Repo: "typer", Binaries: []string{"typer"}, Installs: []kplan.PlanInstall{{Cmd: "true"}},
+				Unrun: []string{"mycli version"},
+				Steps: []kplan.PlanStep{{
+					ID: "b1", Doc: "docs/tutorial/one-file-per-command.md", Includes: test.Includes,
+					Lines: []kplan.PlanLine{{Cmd: "uv run python -m mycli.main version --nope"}},
+				}},
+			}
+			out := sessionOut("KIBBLE-BUILD CODE=0", "KIBBLE-HAVE typer", "KIBBLE-STEP b1 START",
+				test.Output, "KIBBLE-LINE b1:0 CODE=1 CWD=/work/repo", "KIBBLE-DONE")
+			res := classifyExample(InstallStep{Repo: "typer", Kind: "example"}, plan, out, nil, 0,
+				lineTimeout, sessionEnd{})
+			l := res.example.Steps[0].Lines[0]
+			if diff := cmp.Diff([]any{test.WantStatus, test.WantReason}, []any{l.Status, l.Reason}); diff != "" {
+				t.Errorf("verdict mismatch (-want +got):\n%s\ndetail: %s", diff, l.Detail)
+			}
+			const count = "1 document gives code through includes kibble does not render"
+			if got := strings.Contains(res.Detail, count); got != test.WantCount {
+				t.Errorf("count in detail = %t, want %t: %s", got, test.WantCount, res.Detail)
 			}
 		})
 	}

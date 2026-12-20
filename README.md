@@ -328,6 +328,17 @@ verdict claims the documented step works:
   `go mod init`, `cargo new`, or `npm create`, runs in an empty directory instead of the
   checkout, as its reader would, with the tools still installed. Its results say
   "fresh project".
+- `BLOCKED` with the reason `unrendered-include` means a missing module, or a file no
+  step creates, in a document that pulls code into its page through an include directive
+  such as `{* path *}` or `--8<--`. The site renders those for the reader and kibble does
+  not, so the reader has what kibble lacked. Every other failure in such a document stands,
+  and the example result counts the documents that use includes.
+- A line that only opens an editor or file browser on one path or `.`, such as `code ./`,
+  is skipped with the reason "opens an editor", and the rest of its block runs.
+- A prompted block shows commands after `$`. One unprompted line also runs: a bare `cd`
+  into a directory an earlier line of the block just created, right after a `//` or `#`
+  comment telling the reader to go there. Its report carries the note "cd shown without a
+  prompt; kibble ran it because the comment tells the reader to".
 - When a document calls `uv` or `uvx`, the session installs a pinned uv first, checked
   against the release's published checksum, and the evidence records its version.
 - `BLOCKED` with the reason `environment-changed` means a line crashed and afterwards

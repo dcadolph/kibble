@@ -76,6 +76,7 @@ func reportJSON(w io.Writer, results []Result) {
 		Reason string `json:"reason,omitempty"`
 		Code   int    `json:"code"`
 		Detail string `json:"detail,omitempty"`
+		Note   string `json:"note,omitempty"`
 		// Synthetic names the files kibble fabricated for this line, so a
 		// consumer can tell a pass against the document's own inputs from a
 		// pass against inputs kibble invented.
@@ -145,7 +146,7 @@ func reportJSON(w io.Writer, results []Result) {
 				for _, l := range s.Lines {
 					sr.Lines = append(sr.Lines, lineRow{
 						Cmd: l.Cmd, Status: string(l.Status), Reason: string(l.Reason),
-						Code: l.Code, Detail: l.Detail, Synthetic: l.Synthetic, Setup: l.Setup,
+						Code: l.Code, Detail: l.Detail, Note: l.Note, Synthetic: l.Synthetic, Setup: l.Setup,
 					})
 					synthetic = append(synthetic, l.Synthetic...)
 				}

@@ -654,6 +654,30 @@ A failure whose evidence names nothing, or names something no unrun line does, s
 convicts: an unrelated failure after a long tutorial's skipped blocks is evidence like any
 other.
 
+A prompted block runs its `$` lines and nothing else, with one exception. typer's
+packaging tutorial shows `$ uv init --package rick-portal-gun`, then the comment "// Enter
+the new project directory" and `cd ./rick-portal-gun` with no prompt, so the page renders
+the cd as output and every later line ran one directory too high. An unprompted line runs
+when it is a bare `cd` into a relative directory an earlier line of the same block just
+created, by `mkdir` or by the project a scaffold names, and the line right before it is a
+`//` or `#` comment. The line carries a note saying it was shown without a prompt, so the
+report is honest about what it ran that the page does not mark as a command. Nothing else
+unprompted runs.
+
+A line that only opens an editor or file browser, `code`, `subl`, `vim`, `nvim`, `nano`,
+`emacs`, `idea`, `zed`, `$EDITOR`, `open`, or `xdg-open`, on one path or `.`, is skipped on
+its own as "opens an editor", and the rest of its block runs. typer's setup block ends with
+`code ./`, and with that line unknown the block was left out, `uv add typer` and the
+virtual environment's activation with it. An editor given anything else stays unknown.
+
+Some documents give their code through include directives the site renders, mkdocs'
+`{* path *}` or the snippets extension's `--8<--`. kibble does not render them, so a module
+or file such a document hands the reader is missing in the session. In such a document a
+missing-module failure, or a gap for a file no step creates, reads `BLOCKED` with the
+reason `unrendered-include`. The check is per document, and every other failure there
+convicts as usual. The example result counts the documents that give code this way, so
+the gap in coverage is visible.
+
 ## Drift, in both directions
 
 After a successful install, kibble compares the documentation against the binary itself.

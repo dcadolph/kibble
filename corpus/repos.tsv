@@ -77,6 +77,9 @@ rich-cli	https://github.com/Textualize/rich-cli.git	46f4d2469097be395558768714a5
 # `uv init --package rick-portal-gun` and later runs `typer rick_portal_gun.main utils docs`.
 # Before uv was installed for documents that call it, every uv block was left out and the
 # typer line failed on the module those blocks create: a false FAIL on a correct document.
-# The tutorial now runs in a fresh project with a pinned uv, and the typer line reads
-# BLOCKED depends-on-unrun, never FAIL. kibble v1.7.0 read 2,1,0 at this commit.
+# The tutorial now runs in a fresh project with a pinned uv, enters the project through the
+# cd the page shows without a prompt, skips only the `code ./` editor line, and the typer
+# line reads VERIFIED. one-file-per-command.md builds mycli from include directives kibble
+# does not render, so its mycli line reads BLOCKED unrendered-include, never FAIL. kibble
+# v1.7.0 read 2,1,0 at this commit.
 typer	https://github.com/fastapi/typer.git	c8d3f0b5973fb9062639aa205ba954fcc7a6caf1	3,0,0

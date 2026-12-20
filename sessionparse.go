@@ -255,6 +255,14 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 	if plan.Uv {
 		res.Uv = uvVersion
 	}
+	if n := includeDocuments(plan); n > 0 && res.Status != StatusError {
+		noun := "documents give"
+		if n == 1 {
+			noun = "document gives"
+		}
+		res.Detail = strings.TrimPrefix(fmt.Sprintf("%s; %d %s code through includes kibble does not render",
+			res.Detail, n, noun), "; ")
+	}
 	if uvCode != 0 {
 		// The lines still carry what ran, for the triage listing. A document
 		// that calls uv was run without it, so what its lines did says
@@ -326,12 +334,12 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 		roots[r] = true
 	}
 	for _, s := range plan.Steps {
-		es := exampleStep{ID: s.ID, Doc: s.Doc, Heading: s.Heading, Fresh: s.Fresh}
+		es := exampleStep{ID: s.ID, Doc: s.Doc, Heading: s.Heading, Fresh: s.Fresh, Includes: s.Includes}
 		section := fmt.Sprintf("%s\x00%s\x00%d", s.Doc, s.Heading, s.Details)
 		for i, l := range s.Lines {
 			key := fmt.Sprintf("%s:%d", s.ID, i)
 			lr := lineResult{Cmd: docblock.Flatten(l.Cmd), Code: -1, Line: l.Line, Synthetic: l.Synthetic,
-				Setup: l.File != "" || shell.SetupOnly(l.Cmd)}
+				Setup: l.File != "" || shell.SetupOnly(l.Cmd), Note: l.Note}
 			o, seen := outcomes[key]
 			o.roots = roots
 			switch {
@@ -339,6 +347,7 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				lr.Status = StatusSkipped
 				if l.Gap {
 					lr.Status = StatusGap
+					lr.missingFile = l.SkipReason == ReasonMissingFixture
 				}
 				lr.Reason = l.SkipReason
 				lr.Detail = l.Skip
@@ -467,6 +476,7 @@ func settleNeed(lr lineResult, l kplan.PlanLine, o lineOutcome, blocker string, 
 	}
 	if blocker == "" {
 		lr.Status = StatusGap
+		lr.missingFile = true
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = fmt.Sprintf("references %s, which no documented step creates", l.Need)
 		return lr

@@ -942,6 +942,7 @@ func settleNamed(lr lineResult, name, tail string, o lineOutcome) lineResult {
 		lr = readerSuppliedResult(lr, name, tail)
 	default:
 		lr.Status = StatusGap
+		lr.missingFile = true
 		lr.Detail = fmt.Sprintf("references %s, which no documented step creates: %s", name, tail)
 	}
 	return lr

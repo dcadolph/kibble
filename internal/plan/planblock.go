@@ -2,6 +2,7 @@ package plan
 
 import (
 	"regexp"
+	"strings"
 )
 
 // Reading a document into candidate commands: which fences are shell, how a
@@ -76,3 +77,25 @@ func CreatesToken(flat string) [][]string {
 
 // IsSimpleWord reports whether a token is a bare command word.
 func IsSimpleWord(s string) bool { return reSimpleWord.MatchString(s) }
+
+// editors are the commands that only open an editor or a file browser on what
+// they are given.
+var editors = map[string]bool{
+	"code": true, "subl": true, "vim": true, "nvim": true, "nano": true, "emacs": true,
+	"idea": true, "zed": true, "$EDITOR": true, "${EDITOR}": true, "open": true, "xdg-open": true,
+}
+
+// opensEditor reports whether a line is an editor or file browser opened on
+// one path or on ".", and nothing else. typer's packaging tutorial ends its
+// setup block with `code ./`, and with that line unknown the whole block was
+// left out, `uv add typer` with it. An editor given any other argument is not
+// recognized.
+func opensEditor(flat string) bool {
+	words := strings.Fields(flat)
+	if len(words) != 2 || !editors[words[0]] {
+		return false
+	}
+	arg := words[1]
+	return !strings.HasPrefix(arg, "-") && !strings.Contains(arg, "://") &&
+		!strings.ContainsAny(arg, "|;&<>$`")
+}

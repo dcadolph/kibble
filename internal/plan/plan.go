@@ -114,6 +114,9 @@ type PlanStep struct {
 	Lines []PlanLine `json:"lines"`
 	// Background runs the step behind the session and kills it at the end.
 	Background bool `json:"background,omitempty"`
+	// Includes marks a step of a document that pulls code into its page
+	// through an include directive, which kibble does not render.
+	Includes bool `json:"includes,omitempty"`
 	// Fresh marks a step of a document whose first runnable block creates a
 	// project. Such a document runs in an empty directory rather than in the
 	// checkout, as its reader would, with the tools still installed.
@@ -127,6 +130,9 @@ type PlanStep struct {
 type PlanLine struct {
 	// Cmd is the command exactly as the session will run it.
 	Cmd string `json:"cmd"`
+	// Note is a remark the report carries on the line whatever its verdict,
+	// such as that the page showed it without a prompt.
+	Note string `json:"note,omitempty"`
 	// Skip is why the line does not run; empty means it runs.
 	Skip string `json:"skip,omitempty"`
 	// SkipReason is the machine-readable code for Skip, so a consumer can
@@ -315,8 +321,10 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 	sort.Strings(p.Packages)
 	pl.spreadNonzeroOK()
 	pl.flagNonzeroOK()
+	includes := docblock.HasIncludes(markdown)
 	for i := range p.Steps {
 		p.Steps[i].Fresh = fresh
+		p.Steps[i].Includes = includes
 	}
 	return p
 }
@@ -484,6 +492,7 @@ func (pl *planner) addBlock(block docblock.Block) {
 	}
 	project := pl.otherProject(block.Lead)
 	lineIn := docblock.SourceLineIndex(block)
+	cds := docblock.UnpromptedCds(block.Lines)
 	shownErr := docblock.ShownFailures(block)
 	nonzero := false
 	lostHere := false
@@ -522,6 +531,12 @@ func (pl *planner) addBlock(block docblock.Block) {
 		}
 		pl.synthetic, pl.need = nil, ""
 		line.Skip, line.SkipReason, line.Gap = pl.skipReason(ln, flat)
+		if opensEditor(flat) {
+			line.Skip, line.SkipReason, line.Gap = "opens an editor", verdict.ReasonInteractive, false
+		}
+		if cds[strings.TrimSpace(flat)] {
+			line.Note = docblock.UnpromptedCdNote
+		}
 		line.Synthetic = pl.synthetic
 		if line.Skip == "" {
 			line.Need = pl.need
@@ -957,6 +972,7 @@ func (pl *planner) qualifies(lines []string) bool {
 		}
 		switch {
 		case knownCommands[first], pl.binaries[first], pl.provided[first], provided[first]:
+		case opensEditor(flat):
 		case pl.plan.Uv && uvCommands[first]:
 		case packageTools[first] != "":
 			pl.packages[packageTools[first]] = true

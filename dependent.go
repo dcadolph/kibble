@@ -114,6 +114,13 @@ func resolveDependentFailures(run *exampleRun, plan *kplan.Plan) {
 		}
 		for li := range s.Lines {
 			l := &s.Lines[li]
+			if s.Includes && unrenderedMissing(*l) {
+				l.Status = StatusBlocked
+				l.Reason = ReasonUnrenderedInclude
+				l.Detail = "the document gives its code through an include kibble does not render: " + l.Detail
+				prior[s.Doc] = append(prior[s.Doc], *l)
+				continue
+			}
 			if l.Status == StatusVerified && l.Code > 0 {
 				// A nonzero exit the documents bless says the tool answered the
 				// project it read. After a stopped scaffold that is the
@@ -671,4 +678,27 @@ func nameWords(text string) []string {
 	return strings.FieldsFunc(norm, func(r rune) bool {
 		return r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9')
 	})
+}
+
+// unrenderedMissing reports whether a line failed on a missing module or is a
+// gap for a missing file. In a document that gives its code through an
+// include kibble does not render, the reader has what kibble lacks: typer's
+// one-file-per-command tutorial builds the package mycli from included files,
+// and its `python -m mycli.main` line failed on a module the page hands over.
+// Every other failure in such a document stands.
+func unrenderedMissing(l lineResult) bool {
+	return l.Status == StatusFail && l.sig == evidence.MissingModule ||
+		l.Status == StatusGap && l.missingFile
+}
+
+// includeDocuments counts the documents with steps that give code through an
+// include kibble does not render.
+func includeDocuments(plan *kplan.Plan) int {
+	docs := map[string]bool{}
+	for _, s := range plan.Steps {
+		if s.Includes {
+			docs[s.Doc] = true
+		}
+	}
+	return len(docs)
 }
