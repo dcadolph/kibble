@@ -134,11 +134,16 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 	ctx, cancel := context.WithTimeout(ctx, sessionBudget(plan, d.Timeout))
 	defer cancel()
 
-	warnArch(ctx, image)
+	if !emulated(plan) {
+		warnArch(ctx, image)
+	}
 	start := time.Now()
 	name := sandbox.Name()
-	args := append([]string{"run", "--rm", "-i", "--name", name},
-		append(sandbox.Args(), "-e", "GOTOOLCHAIN=auto", image, "bash", "-c", script)...)
+	head := []string{"run", "--rm", "-i", "--name", name}
+	if emulated(plan) {
+		head = append(head, "--platform", emulatedPlatform)
+	}
+	args := append(head, append(sandbox.Args(), "-e", "GOTOOLCHAIN=auto", image, "bash", "-c", script)...)
 	cmd := exec.CommandContext(ctx, sandbox.Bin(), args...)
 	cmd.Cancel = sandbox.RemoveFunc(cmd, name)
 	// Decided before the container starts, by a stat-only walk, so a repository
@@ -186,7 +191,10 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 func (d *DockerRunner) exampleImage(plan *kplan.Plan, dir string) (image string, ok bool, blocked string) {
 	// A release archive unpacks with whatever its extension asks for, so the
 	// session runs where the standalone release step does.
-	if releaseAsset(plan) != "" {
+	if releaseAsset(plan) != "" && emulated(plan) {
+		return emulatedImage, true, ""
+	}
+	if releaseAsset(plan) != "" || sourceBuilt(plan) {
 		return sourceBuildImage, true, ""
 	}
 	eco := ""
@@ -314,10 +322,15 @@ var sessionTree = treeSpec{skip: tarSkipDirs, maxFile: 2 << 20}
 var checkoutTree = treeSpec{skip: tarSkipDirs, maxFile: 2 << 20, whole: true}
 
 // sessionSpec returns the tree an example session of plan receives from dir.
-// A session that builds from the checkout takes the tracked files whole when
-// that fits under [repoStreamCap], and the plain session tree otherwise, so a
-// repository with heavy tracked assets still gets a session.
+// A session whose install is a documented source build takes the git history,
+// as the standalone source build does. A session that builds from the
+// checkout takes the tracked files whole when that fits under
+// [repoStreamCap], and the plain session tree otherwise, so a repository with
+// heavy tracked assets still gets a session.
 func sessionSpec(plan *kplan.Plan, dir string) treeSpec {
+	if sourceBuilt(plan) {
+		return gitTree
+	}
 	if fromCheckout(plan) && treeFits(dir, checkoutTree) {
 		return checkoutTree
 	}

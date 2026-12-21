@@ -304,8 +304,21 @@ verdict claims the documented step works:
   against the release archive a documented download put in place, because no package,
   `go install`, or clone install did. The detail names the asset, which is the one built
   for the container's platform. A release block for another platform, or one whose URL
-  holds a variable the block never sets, is never the session's install. Only when no
-  release download runs does kibble build from the checkout.
+  holds a variable the block never sets, is never the session's install. The one
+  exception is an asset built only for amd64 on an arm64 machine, such as shellcheck's
+  only Linux tarball on an Apple silicon Mac: it runs under emulation, and every result
+  from that run says "emulated amd64". A timeout there reads `BLOCKED` with the reason
+  `emulated`, since the emulation can be what ran out of time. A hosted runner is amd64
+  and runs the asset natively.
+- An example row whose detail opens with "ran on the tool the documented source build
+  installed" ran against what a documented `./configure` or cmake build put on PATH,
+  because no package, `go install`, clone, or release download did. jq documents only
+  this route. The session restores the committed tree from the checkout's git history,
+  as the source-build row does, runs the recipe, and then gives every document a
+  repository with no history, as any other session does. The examples count only when
+  the source-build row is `VERIFIED`: otherwise the row reads `SKIP`, since the
+  documents would be judged on an install that did not pass. Only when no source build
+  runs does kibble build from the checkout.
 - `BLOCKED` with the reason `inherited-state` means a line that would have been a plain
   `FAIL` ran in a directory an earlier section entered with `cd`, `pushd`, or `popd`.
   Documents `cd` once in setup and stay there, so the failure may come from what that
@@ -373,8 +386,10 @@ cannot tell which. If the container lacks a program, the verdict is `SKIP`. An o
 written as a stand-in name, such as `my-project` or `repo1`, is a placeholder the reader
 fills in, so that line is a `SKIP`. Documents under directories named for an older
 version are not replayed, so a project's current docs are tested and its archived ones
-are not. Each document after the first starts from the tree and the tool the install
-left. What a document writes in the home directory still carries over to the next.
+are not. A reStructuredText document, a `README.rst` or a page in a `docs/` tree, is read
+by the same rules: a `code-block` in a shell language runs like a fenced block, and a
+literal block after `::` runs when its first line is a `$` prompt. Each document after the
+first starts from the tree and the tool the install left. What a document writes in the home directory still carries over to the next.
 
 Every verdict also carries a coarse `bucket` (`works`, `unverified`, `broken`,
 `doc-drift`, `not-attempted`, `inconclusive`) so a consumer can condense the fine

@@ -151,6 +151,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "kibble: interrupted")
 		os.Exit(130)
 	}
+	gateSourceBuilt(results)
 	results = append(results, flagChecks(results)...)
 	results = append(results, docCoverageChecks(results)...)
 	annotateVersions(results, <-tags)
@@ -237,18 +238,6 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 	for _, p := range paths {
 		repo := repoName(p)
 		md, name, err := readREADME(p)
-		if err != nil && rstReadme(p) != "" {
-			// sops keeps its README as README.rst. Calling that an error said
-			// the repository had no README, which is false: it has one kibble
-			// cannot read, and the honest verdict is a skip that names it.
-			problems = append(problems, Result{
-				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
-				Status: StatusSkipped,
-				Detail: rstReadme(p) + " is reStructuredText, which kibble does not read: " +
-					"only Markdown documents are checked",
-			})
-			continue
-		}
 		if err != nil {
 			problems = append(problems, Result{
 				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
@@ -275,11 +264,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 			if doc == name {
 				continue
 			}
-			body, rerr := os.ReadFile(filepath.Join(p, doc))
+			body, rerr := readDoc(p, doc)
 			if rerr != nil {
 				continue
 			}
-			for _, st := range ex.Extract(repo, string(body)) {
+			for _, st := range ex.Extract(repo, body) {
 				key := installKey(st)
 				if installSeen[key] {
 					continue
@@ -293,6 +282,7 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		// not a route to it. Kept as an install, it became the tool under test,
 		// and uv's report described ruff. Package installs still run as example
 		// lines, since the planner only leaves owned installs to the installer.
+		nativeReleaseWins(steps)
 		seen := installRoutes(steps)
 		steps = owned.keep(steps)
 		own := slices.DeleteFunc(slices.Clone(steps), func(s InstallStep) bool { return !owned.owns(s) })
@@ -376,11 +366,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		for _, doc := range docs {
 			text := md
 			if doc != name {
-				body, rerr := os.ReadFile(filepath.Join(p, doc))
+				body, rerr := readDoc(p, doc)
 				if rerr != nil {
 					continue
 				}
-				text = string(body)
+				text = body
 			}
 			_, plan, perr := exampleStepFor(repo, p, doc, text, sessionBins, installs, cfg, rec)
 			if perr != nil || plan == nil || len(plan.Steps) == 0 {
@@ -455,11 +445,12 @@ func installRoutes(steps []InstallStep) []string {
 // managers kibble does not run and its own clone-and-install script. A release
 // download counts only when no clone does either, as ntfy documents its Linux
 // install as a release archive and its checkout does not build without
-// generated files, so its examples ran on nothing.
+// generated files, so its examples ran on nothing. A documented source build
+// counts only when none of those do, as jq documents nothing else.
 func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanInstall) {
 	var bins []string
 	var all []kplan.PlanInstall
-	var clone, release *kplan.PlanInstall
+	var clone, release, source *kplan.PlanInstall
 	npmSeen := map[string]bool{}
 	for _, s := range steps {
 		// A step recorded but not run, such as a clone of a placeholder URL,
@@ -475,8 +466,14 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 			}
 			continue
 		case s.Kind == "release-binary":
-			if release == nil && len(s.Block) > 0 {
+			// An asset the machine runs natively wins over one it would emulate.
+			if (release == nil || release.Emulated && !s.emulate) && len(s.Block) > 0 {
 				release = releaseInstall(s)
+			}
+			continue
+		case s.Kind == "source-build":
+			if source == nil && len(s.Block) > 0 {
+				source = sourceInstall(s)
 			}
 			continue
 		case s.Kind == "go-install":
@@ -516,6 +513,9 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 	if len(all) == 0 && release != nil {
 		return bins, []kplan.PlanInstall{*release}
 	}
+	if len(all) == 0 && source != nil {
+		return bins, []kplan.PlanInstall{*source}
+	}
 	return bins, oncePerBinary(sameEcosystem(all, dir))
 }
 
@@ -526,7 +526,19 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 // archive unpacks beside the repository rather than inside the copy the
 // examples run in.
 func releaseInstall(s InstallStep) *kplan.PlanInstall {
-	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Dir: "/work", Release: s.Module}
+	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Dir: "/work", Release: s.Module, Emulated: s.emulate}
+	if kplan.IsSimpleWord(s.Repo) {
+		in.Binary = s.Repo
+	}
+	return in
+}
+
+// sourceInstall turns a source-build recipe into a session install. It runs
+// in the repository the session restores from the checkout's git history, as
+// the standalone step does, so the build sees the committed tree and can reach
+// its submodules.
+func sourceInstall(s InstallStep) *kplan.PlanInstall {
+	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Source: true}
 	if kplan.IsSimpleWord(s.Repo) {
 		in.Binary = s.Repo
 	}
@@ -664,7 +676,7 @@ var readmeFallbackDirs = []string{"docs", "doc"}
 // filesystem answers to README.md for a file named readme.md and would have
 // kibble annotate a path that does not exist on a case-sensitive host.
 func readREADME(dir string) (string, string, error) {
-	if name, ok := findReadmeName(dir); ok {
+	if name, ok := findReadmeName(dir, ".md"); ok {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return "", "", err
@@ -675,7 +687,7 @@ func readREADME(dir string) (string, string, error) {
 	// case-insensitive filesystem cannot make kibble name a path that a
 	// case-sensitive host does not have.
 	for _, sub := range readmeFallbackDirs {
-		name, ok := findReadmeName(filepath.Join(dir, sub))
+		name, ok := findReadmeName(filepath.Join(dir, sub), ".md")
 		if !ok {
 			continue
 		}
@@ -686,35 +698,33 @@ func readREADME(dir string) (string, string, error) {
 		}
 		return string(b), filepath.ToSlash(rel), nil
 	}
+	// Many older Python projects keep a reStructuredText README and no
+	// Markdown one, so it is read, converted, when no Markdown README is found.
+	for _, sub := range append([]string{""}, readmeFallbackDirs...) {
+		name, ok := findReadmeName(filepath.Join(dir, sub), ".rst")
+		if !ok {
+			continue
+		}
+		rel := filepath.ToSlash(filepath.Join(sub, name))
+		text, err := readDoc(dir, rel)
+		if err != nil {
+			return "", "", err
+		}
+		return text, rel, nil
+	}
 	return "", "", fmt.Errorf("no README found")
 }
 
-// rstReadme returns the name of a reStructuredText README at the root of dir,
-// or in one of the fallback directories, and empty when there is none.
-func rstReadme(dir string) string {
-	for _, sub := range append([]string{""}, readmeFallbackDirs...) {
-		entries, err := os.ReadDir(filepath.Join(dir, sub))
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if !e.IsDir() && strings.EqualFold(e.Name(), "readme.rst") {
-				return filepath.ToSlash(filepath.Join(sub, e.Name()))
-			}
-		}
-	}
-	return ""
-}
-
-// findReadmeName lists dir and returns the real name of the first file that
-// matches readme.md without regard to case.
-func findReadmeName(dir string) (string, bool) {
+// findReadmeName lists dir and returns the real name of the first file named
+// readme with extension ext, without regard to case.
+func findReadmeName(dir, ext string) (string, bool) {
+	want := "readme" + ext
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(e.Name(), "readme.md") {
+		if !e.IsDir() && strings.EqualFold(e.Name(), want) {
 			return e.Name(), true
 		}
 	}

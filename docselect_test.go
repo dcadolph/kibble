@@ -109,6 +109,15 @@ func TestReplayDocs(t *testing.T) {
 		Files: map[string]string{"README.md": shell, "docs/fr/a/b/c.md": shell,
 			"docs/ja/a.md": shell, "docs/x.md": shell},
 		Want: []string{"README.md", "docs/x.md", "docs/fr/a/b/c.md", "docs/ja/a.md"},
+	}, { // Test 21: a reStructuredText page with a console block is replayed.
+		Files: map[string]string{"README.md": shell,
+			"docs/usage.rst": "Usage\n=====\n\n.. code-block:: console\n\n    $ tool run\n"},
+		Want: []string{"README.md", "docs/usage.rst"},
+	}, { // Test 22: a reStructuredText page whose only blocks are python and
+		// indented prose has nothing to run.
+		Files: map[string]string{"README.md": shell,
+			"docs/api.rst": "API\n===\n\n.. code-block:: python\n\n    import tool\n\n    Indented note.\n"},
+		Want: []string{"README.md"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

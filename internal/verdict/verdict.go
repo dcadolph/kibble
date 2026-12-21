@@ -144,6 +144,9 @@ const (
 	// ReasonUnrenderedInclude marks a missing module or file in a document
 	// that gives its code through an include kibble does not render.
 	ReasonUnrenderedInclude Reason = "unrendered-include"
+	// ReasonEmulated marks a timeout under emulation, which can be the
+	// emulation's slowness rather than the document.
+	ReasonEmulated Reason = "emulated"
 	// ReasonAlreadyProven marks a command the install smoke test already covered.
 	ReasonAlreadyProven Reason = "already-proven"
 	// ReasonNoOutputNonzero marks a quiet nonzero exit, as a search does on no

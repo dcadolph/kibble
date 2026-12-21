@@ -213,7 +213,21 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 	}
 	built := fromCheckout(plan)
 	asset := releaseAsset(plan)
+	source := sourceBuilt(plan)
 	switch {
+	case aborted && source:
+		// The standalone source-build row carries the verdict on the recipe,
+		// so a failure here leaves the examples without one.
+		res.Status = StatusBlocked
+		res.Reason = ReasonMissingDependency
+		res.Detail = "the documented source build failed in the session, so the examples did not run"
+		switch {
+		case buildCode == 124:
+			res.Detail += ": the build timed out"
+		case len(buildTail) > 0:
+			res.Detail += ": " + util.Truncate(buildFailLine(buildTail), 160)
+		}
+		return res
 	case aborted && built:
 		// The build is kibble's stand-in for an install the docs never let it
 		// run, so its failure says nothing about the document.
@@ -236,6 +250,11 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 		res.Status = StatusSkipped
 		res.Detail = "documented install failed in the session; examples not run"
 		return res
+	case noBin && source:
+		res.Status = StatusSkipped
+		res.Detail = "the tool the documented source build installed is not on PATH under the expected name; " +
+			"examples not run"
+		return res
 	case noBin && built:
 		res.Status = StatusSkipped
 		res.Detail = "the tool built from the checkout is not on PATH under the expected name; examples not run"
@@ -246,6 +265,9 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 		return res
 	}
 	run, worst, detail := buildOutcomes(plan, outcomes, wrapped, done, end.expired, have, lineBudget)
+	if emulated(plan) && emulatedTimeouts(run) {
+		worst, detail = summarize(run)
+	}
 	res.example = run
 	res.Status = worst
 	res.Detail = detail
@@ -288,6 +310,12 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 	}
 	if asset != "" && res.Status != StatusError {
 		res.Detail = strings.TrimSuffix(releaseNote(asset)+"; "+res.Detail, "; ")
+	}
+	if emulated(plan) && res.Status != StatusError {
+		res.Detail = strings.TrimSuffix(emulatedNote+"; "+res.Detail, "; ")
+	}
+	if source && res.Status != StatusError {
+		res.Detail = strings.TrimSuffix(sourceNote+"; "+res.Detail, "; ")
 	}
 	return res
 }

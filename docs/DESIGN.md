@@ -54,6 +54,29 @@ reports which steps a brand-new user could actually complete.
   guess. When no package, `go install`, or clone install gives the example session a
   binary, the runnable release recipe does, in the same image, and every example result
   names the asset it ran on.
+- Runs a release asset built only for amd64 under emulation on an arm64 machine, when
+  the documents offer no asset that machine runs natively. shellcheck's only Linux asset
+  is an x86_64 tarball, so on an Apple silicon Mac its release route and its examples
+  never ran. The run asks Docker for linux/amd64 and uses the amd64 build of
+  `buildpack-deps:stable` named by its digest, never by its tag, so on Docker's classic
+  image store the pull cannot replace the native image every other step runs in. Every
+  result reached that way says "emulated amd64", and the platform in its evidence is
+  linux/amd64. A timeout under emulation, of the install or of an example line, reads
+  `BLOCKED` with the reason `emulated`, since the emulation is several times slower and
+  can be what ran out of time. A failure keeps its verdict.
+- Runs the examples on a documented source build when no package, `go install`, clone,
+  or release download gives the session a binary. jq documents only `./configure`,
+  `make`, and `make install`, and its examples were skipped while its source build passed.
+  The session takes the checkout's git history, as the standalone source build does, so
+  `git submodule update --init` in the recipe reaches the submodules, and restores the
+  committed tree before the build. After the build the repository is replaced with one
+  that has no history, so the documents meet the same repository they meet in any other
+  session. Every example result says it ran on the tool the documented source build
+  installed. A build that fails in the session reads `BLOCKED`. The session builds again
+  for itself, so it can get a binary where the source-build row failed its smoke test,
+  as jq's once did when the installed binary could not find its library. The examples
+  are judged only when that row is `VERIFIED`, and otherwise read `SKIP`, since the
+  documents would be charged with the install's fault.
 - Builds the tool from the checkout when no documented install, a release download
   included, gives the example session a binary, so one missing install route no longer
   costs every example in the repository. Go uses `go install` of the root or of the
@@ -575,6 +598,20 @@ a container is spent on it. Settle the rest in [.kibble.yml](CONFIG.md) with `do
 add one and `skipDocs` to drop one. Code inside a MkDocs admonition body, `!!!` or `???`,
 is read as markdown, so a fenced example in one runs at its real source line and the prose
 around it yields nothing.
+
+A reStructuredText document is converted to Markdown before it is read, so one set of
+rules decides what runs. Many Python projects keep `README.rst` and a Sphinx `docs/` tree,
+and sqlalchemy's README returned nothing at all. A `code-block`, `code`, or `sourcecode`
+directive becomes a fence in its language, so a `console` or `bash` block runs as a fenced
+one would and a `python` block does not. A literal block, the indented text after a
+paragraph ending in `::`, becomes a console block only when its first line is a `$`
+prompt, since a literal block with no prompt is as often output or a file as a command.
+Section titles become headings, a tab's label stays as text above its block, and comments
+are dropped. Any other indented text is dedented into prose, because Markdown would read
+it as a code block that reStructuredText never meant. Lines keep their numbers, so a
+result points at the line a reader sees, except after a block with no blank line below it,
+where the inserted closing fence moves the rest of the page down one line. pipx's docs are 39 reStructuredText pages: before
+the change five example lines ran, all from its one Markdown page, and after it 103 did.
 
 After the installs, the session reads PATH from a new interactive shell, so an installer
 that adds its directory from `~/.bashrc` is seen. The lines the documents tell the reader
