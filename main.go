@@ -237,18 +237,6 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 	for _, p := range paths {
 		repo := repoName(p)
 		md, name, err := readREADME(p)
-		if err != nil && rstReadme(p) != "" {
-			// sops keeps its README as README.rst. Calling that an error said
-			// the repository had no README, which is false: it has one kibble
-			// cannot read, and the honest verdict is a skip that names it.
-			problems = append(problems, Result{
-				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
-				Status: StatusSkipped,
-				Detail: rstReadme(p) + " is reStructuredText, which kibble does not read: " +
-					"only Markdown documents are checked",
-			})
-			continue
-		}
 		if err != nil {
 			problems = append(problems, Result{
 				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
@@ -275,11 +263,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 			if doc == name {
 				continue
 			}
-			body, rerr := os.ReadFile(filepath.Join(p, doc))
+			body, rerr := readDoc(p, doc)
 			if rerr != nil {
 				continue
 			}
-			for _, st := range ex.Extract(repo, string(body)) {
+			for _, st := range ex.Extract(repo, body) {
 				key := installKey(st)
 				if installSeen[key] {
 					continue
@@ -376,11 +364,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		for _, doc := range docs {
 			text := md
 			if doc != name {
-				body, rerr := os.ReadFile(filepath.Join(p, doc))
+				body, rerr := readDoc(p, doc)
 				if rerr != nil {
 					continue
 				}
-				text = string(body)
+				text = body
 			}
 			_, plan, perr := exampleStepFor(repo, p, doc, text, sessionBins, installs, cfg, rec)
 			if perr != nil || plan == nil || len(plan.Steps) == 0 {
@@ -664,7 +652,7 @@ var readmeFallbackDirs = []string{"docs", "doc"}
 // filesystem answers to README.md for a file named readme.md and would have
 // kibble annotate a path that does not exist on a case-sensitive host.
 func readREADME(dir string) (string, string, error) {
-	if name, ok := findReadmeName(dir); ok {
+	if name, ok := findReadmeName(dir, ".md"); ok {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return "", "", err
@@ -675,7 +663,7 @@ func readREADME(dir string) (string, string, error) {
 	// case-insensitive filesystem cannot make kibble name a path that a
 	// case-sensitive host does not have.
 	for _, sub := range readmeFallbackDirs {
-		name, ok := findReadmeName(filepath.Join(dir, sub))
+		name, ok := findReadmeName(filepath.Join(dir, sub), ".md")
 		if !ok {
 			continue
 		}
@@ -686,35 +674,33 @@ func readREADME(dir string) (string, string, error) {
 		}
 		return string(b), filepath.ToSlash(rel), nil
 	}
+	// Many older Python projects keep a reStructuredText README and no
+	// Markdown one, so it is read, converted, when no Markdown README is found.
+	for _, sub := range append([]string{""}, readmeFallbackDirs...) {
+		name, ok := findReadmeName(filepath.Join(dir, sub), ".rst")
+		if !ok {
+			continue
+		}
+		rel := filepath.ToSlash(filepath.Join(sub, name))
+		text, err := readDoc(dir, rel)
+		if err != nil {
+			return "", "", err
+		}
+		return text, rel, nil
+	}
 	return "", "", fmt.Errorf("no README found")
 }
 
-// rstReadme returns the name of a reStructuredText README at the root of dir,
-// or in one of the fallback directories, and empty when there is none.
-func rstReadme(dir string) string {
-	for _, sub := range append([]string{""}, readmeFallbackDirs...) {
-		entries, err := os.ReadDir(filepath.Join(dir, sub))
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if !e.IsDir() && strings.EqualFold(e.Name(), "readme.rst") {
-				return filepath.ToSlash(filepath.Join(sub, e.Name()))
-			}
-		}
-	}
-	return ""
-}
-
-// findReadmeName lists dir and returns the real name of the first file that
-// matches readme.md without regard to case.
-func findReadmeName(dir string) (string, bool) {
+// findReadmeName lists dir and returns the real name of the first file named
+// readme with extension ext, without regard to case.
+func findReadmeName(dir, ext string) (string, bool) {
+	want := "readme" + ext
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(e.Name(), "readme.md") {
+		if !e.IsDir() && strings.EqualFold(e.Name(), want) {
 			return e.Name(), true
 		}
 	}

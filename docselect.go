@@ -101,11 +101,11 @@ func versionParts(name string) []int {
 
 // staleVersionDir reports whether the directory name under parent is a
 // version-named directory that does not hold the current docs. A bare version
-// directory is stale when any sibling directory or markdown file is not
+// directory is stale when any sibling directory or document is not
 // version-named, because the unversioned tree is the current docs. When every
 // sibling is version-named, only the highest version is current. Hidden
-// entries, entries that are neither directories nor markdown files, and
-// unversioned directories with no markdown beneath them are ignored, since a
+// entries, entries that are neither directories nor documents, and
+// unversioned directories with no document beneath them are ignored, since a
 // snippets or assets directory is not a docs tree.
 func staleVersionDir(parent string, name string) bool {
 	if !versionDirPattern.MatchString(name) {
@@ -121,7 +121,7 @@ func staleVersionDir(parent string, name string) bool {
 		if e.Name() == name || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		if !e.IsDir() && strings.ToLower(filepath.Ext(e.Name())) != ".md" {
+		if !e.IsDir() && !replayable(e.Name()) {
 			continue
 		}
 		if e.IsDir() && !versionDirPattern.MatchString(e.Name()) &&
@@ -138,14 +138,15 @@ func staleVersionDir(parent string, name string) bool {
 	return stale
 }
 
-// holdsMarkdown reports whether any markdown file sits under dir.
+// holdsMarkdown reports whether any Markdown or reStructuredText file sits
+// under dir.
 func holdsMarkdown(dir string) bool {
 	found := false
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if !d.IsDir() && strings.ToLower(filepath.Ext(d.Name())) == ".md" {
+		if !d.IsDir() && replayable(d.Name()) {
 			found = true
 			return fs.SkipAll
 		}
@@ -189,7 +190,7 @@ func replayDocs(dir, readme string, cfg *config.ExamplesConfig) []string {
 			}
 			return nil
 		}
-		if strings.ToLower(filepath.Ext(d.Name())) != ".md" || seen[rel] {
+		if !replayable(d.Name()) || seen[rel] {
 			return nil
 		}
 		base := strings.ToLower(strings.TrimSuffix(d.Name(), filepath.Ext(d.Name())))
@@ -388,11 +389,11 @@ func applyDocRules(docs []string, readme string, cfg *config.ExamplesConfig) []s
 // hasShellBlock reports whether a document contains a fenced shell block.
 // A document with nothing to run costs a container and proves nothing.
 func hasShellBlock(path string) bool {
-	body, err := os.ReadFile(path)
+	body, err := readDoc(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return false
 	}
-	for _, b := range docblock.CodeBlocks(string(body)) {
+	for _, b := range docblock.CodeBlocks(body) {
 		if !b.Span && docblock.ShellLangs[b.Lang] && len(b.Lines) > 0 {
 			return true
 		}
@@ -432,4 +433,25 @@ func hasSkipPrefix(base string) bool {
 		}
 	}
 	return false
+}
+
+// replayable reports whether a file is a document kibble replays: Markdown, or
+// reStructuredText, which readDoc converts.
+func replayable(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".md" || ext == ".rst"
+}
+
+// readDoc returns the text of the document rel under dir, with a
+// reStructuredText document converted so its code blocks read by the same
+// rules as Markdown fences.
+func readDoc(dir, rel string) (string, error) {
+	body, err := os.ReadFile(filepath.Join(dir, rel))
+	if err != nil {
+		return "", err
+	}
+	if docblock.IsRST(rel) {
+		return docblock.FromRST(string(body)), nil
+	}
+	return string(body), nil
 }

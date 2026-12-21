@@ -576,6 +576,20 @@ add one and `skipDocs` to drop one. Code inside a MkDocs admonition body, `!!!` 
 is read as markdown, so a fenced example in one runs at its real source line and the prose
 around it yields nothing.
 
+A reStructuredText document is converted to Markdown before it is read, so one set of
+rules decides what runs. Many Python projects keep `README.rst` and a Sphinx `docs/` tree,
+and sqlalchemy's README returned nothing at all. A `code-block`, `code`, or `sourcecode`
+directive becomes a fence in its language, so a `console` or `bash` block runs as a fenced
+one would and a `python` block does not. A literal block, the indented text after a
+paragraph ending in `::`, becomes a console block only when its first line is a `$`
+prompt, since a literal block with no prompt is as often output or a file as a command.
+Section titles become headings, a tab's label stays as text above its block, and comments
+are dropped. Any other indented text is dedented into prose, because Markdown would read
+it as a code block that reStructuredText never meant. Lines keep their numbers, so a
+result points at the line a reader sees, except after a block with no blank line below it,
+where the inserted closing fence moves the rest of the page down one line. pipx's docs are 39 reStructuredText pages: before
+the change five example lines ran, all from its one Markdown page, and after it 103 did.
+
 Each document after the first gets its own shell and a new repository, and it also gets
 the tool the install produced. A document can replace the tool under test: lla's
 getting-started page runs `lla upgrade --version v0.5.1`, and every document after it

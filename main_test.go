@@ -245,7 +245,11 @@ func TestCollectProblems(t *testing.T) {
 	writeRepoFile(t, badCfg, ".kibble.yml", "version: 1\nexamples:\n  steps: [ unbalanced\n")
 
 	rst := t.TempDir()
-	writeRepoFile(t, rst, "README.rst", "sops\n====\n\nInstall it::\n\n    go install example.com/sops@latest\n")
+	writeRepoFile(t, rst, "README.rst",
+		"sops\n====\n\n.. code-block:: console\n\n    $ go install example.com/sops@latest\n")
+
+	rstBare := t.TempDir()
+	writeRepoFile(t, rstBare, "README.rst", "sops\n====\n\nInstall it::\n\n    go install example.com/sops@latest\n")
 
 	tests := []struct {
 		Dir            string
@@ -262,9 +266,11 @@ func TestCollectProblems(t *testing.T) {
 		Dir:          badCfg,
 		WantStatuses: []Status{StatusError}, WantDetail: "bad .kibble.yml",
 		WantReadmeName: "README.md",
-	}, { // Test 4: a README kibble cannot read is named in a skip, not reported
-		// as missing. sops keeps its README as README.rst.
-		Dir: rst, WantStatuses: []Status{StatusSkipped}, WantDetail: "README.rst is reStructuredText",
+	}, { // Test 4: a reStructuredText README is read when there is no Markdown one.
+		Dir: rst, WantReadmeName: "README.rst",
+	}, { // Test 5: a literal block with no prompt in a reStructuredText README
+		// is not read as an install, so the README has no install route.
+		Dir: rstBare, WantStatuses: []Status{StatusSkipped}, WantDetail: "README.rst",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
