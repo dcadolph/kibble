@@ -64,6 +64,19 @@ reports which steps a brand-new user could actually complete.
   linux/amd64. A timeout under emulation, of the install or of an example line, reads
   `BLOCKED` with the reason `emulated`, since the emulation is several times slower and
   can be what ran out of time. A failure keeps its verdict.
+- Runs the examples on a documented source build when no package, `go install`, clone,
+  or release download gives the session a binary. jq documents only `./configure`,
+  `make`, and `make install`, and its examples were skipped while its source build passed.
+  The session takes the checkout's git history, as the standalone source build does, so
+  `git submodule update --init` in the recipe reaches the submodules, and restores the
+  committed tree before the build. After the build the repository is replaced with one
+  that has no history, so the documents meet the same repository they meet in any other
+  session. Every example result says it ran on the tool the documented source build
+  installed. A build that fails in the session reads `BLOCKED`. The session builds again
+  for itself, so it can get a binary where the source-build row failed its smoke test,
+  as jq's once did when the installed binary could not find its library. The examples
+  are judged only when that row is `VERIFIED`, and otherwise read `SKIP`, since the
+  documents would be charged with the install's fault.
 - Builds the tool from the checkout when no documented install, a release download
   included, gives the example session a binary, so one missing install route no longer
   costs every example in the repository. Go uses `go install` of the root or of the

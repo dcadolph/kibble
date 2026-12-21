@@ -309,8 +309,16 @@ verdict claims the documented step works:
   only Linux tarball on an Apple silicon Mac: it runs under emulation, and every result
   from that run says "emulated amd64". A timeout there reads `BLOCKED` with the reason
   `emulated`, since the emulation can be what ran out of time. A hosted runner is amd64
-  and runs the asset natively. Only when no
-  release download runs does kibble build from the checkout.
+  and runs the asset natively.
+- An example row whose detail opens with "ran on the tool the documented source build
+  installed" ran against what a documented `./configure` or cmake build put on PATH,
+  because no package, `go install`, clone, or release download did. jq documents only
+  this route. The session restores the committed tree from the checkout's git history,
+  as the source-build row does, runs the recipe, and then gives every document a
+  repository with no history, as any other session does. The examples count only when
+  the source-build row is `VERIFIED`: otherwise the row reads `SKIP`, since the
+  documents would be judged on an install that did not pass. Only when no source build
+  runs does kibble build from the checkout.
 - `BLOCKED` with the reason `inherited-state` means a line that would have been a plain
   `FAIL` ran in a directory an earlier section entered with `cd`, `pushd`, or `popd`.
   Documents `cd` once in setup and stay there, so the failure may come from what that

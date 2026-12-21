@@ -196,6 +196,22 @@ func fromCheckout(plan *kplan.Plan) bool {
 	return false
 }
 
+// sourceNote labels every example result run against a tool the documented
+// source build installed, since the docs offer it beside the routes a reader
+// more often takes.
+const sourceNote = "ran on the tool the documented source build installed"
+
+// sourceBuilt reports whether a plan's tool is the one a documented source
+// build installed in the session.
+func sourceBuilt(plan *kplan.Plan) bool {
+	for _, in := range plan.Installs {
+		if in.Source {
+			return true
+		}
+	}
+	return false
+}
+
 // releaseAsset returns the file name of the release asset a plan's session
 // installs from, or empty when no documented release download is its install.
 func releaseAsset(plan *kplan.Plan) string {

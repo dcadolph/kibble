@@ -151,6 +151,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "kibble: interrupted")
 		os.Exit(130)
 	}
+	gateSourceBuilt(results)
 	results = append(results, flagChecks(results)...)
 	results = append(results, docCoverageChecks(results)...)
 	annotateVersions(results, <-tags)
@@ -456,11 +457,12 @@ func installRoutes(steps []InstallStep) []string {
 // managers kibble does not run and its own clone-and-install script. A release
 // download counts only when no clone does either, as ntfy documents its Linux
 // install as a release archive and its checkout does not build without
-// generated files, so its examples ran on nothing.
+// generated files, so its examples ran on nothing. A documented source build
+// counts only when none of those do, as jq documents nothing else.
 func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanInstall) {
 	var bins []string
 	var all []kplan.PlanInstall
-	var clone, release *kplan.PlanInstall
+	var clone, release, source *kplan.PlanInstall
 	npmSeen := map[string]bool{}
 	for _, s := range steps {
 		// A step recorded but not run, such as a clone of a placeholder URL,
@@ -479,6 +481,11 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 			// An asset the machine runs natively wins over one it would emulate.
 			if (release == nil || release.Emulated && !s.emulate) && len(s.Block) > 0 {
 				release = releaseInstall(s)
+			}
+			continue
+		case s.Kind == "source-build":
+			if source == nil && len(s.Block) > 0 {
+				source = sourceInstall(s)
 			}
 			continue
 		case s.Kind == "go-install":
@@ -518,6 +525,9 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 	if len(all) == 0 && release != nil {
 		return bins, []kplan.PlanInstall{*release}
 	}
+	if len(all) == 0 && source != nil {
+		return bins, []kplan.PlanInstall{*source}
+	}
 	return bins, oncePerBinary(sameEcosystem(all, dir))
 }
 
@@ -529,6 +539,18 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 // examples run in.
 func releaseInstall(s InstallStep) *kplan.PlanInstall {
 	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Dir: "/work", Release: s.Module, Emulated: s.emulate}
+	if kplan.IsSimpleWord(s.Repo) {
+		in.Binary = s.Repo
+	}
+	return in
+}
+
+// sourceInstall turns a source-build recipe into a session install. It runs
+// in the repository the session restores from the checkout's git history, as
+// the standalone step does, so the build sees the committed tree and can reach
+// its submodules.
+func sourceInstall(s InstallStep) *kplan.PlanInstall {
+	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Source: true}
 	if kplan.IsSimpleWord(s.Repo) {
 		in.Binary = s.Repo
 	}

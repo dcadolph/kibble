@@ -55,6 +55,19 @@ const binaryRestore = `for __kp in "${__kbin[@]}"; do
 done
 `
 
+// historyRestore checks out the committed tree from the git history a source
+// build session receives, so the documented build runs on what the
+// standalone source build ran on. A history that does not restore aborts the
+// session as a failed install would. Once the build is done the session
+// replaces the repository with a new one, so every document still starts in
+// a repository with no history, as it does in any other session.
+const historyRestore = `git config --global --add safe.directory '*' >/dev/null 2>&1
+if ! git reset -q --hard HEAD >/dev/null 2>&1; then
+  printf '\nKIBBLE-BUILD CODE=1\nkibble could not restore the checkout from its git history\n\nKIBBLE-ABORT\n'
+  exit 0
+fi
+`
+
 // treeStash is where the session keeps the working tree as the install and
 // the fixtures left it.
 const treeStash = "/tmp/kibble-tree.tar"
@@ -182,6 +195,9 @@ printf '\nKIBBLE-PKGS CODE=%%d\n' "$?"
 	if plan.Uv {
 		b.WriteString(uvInstall + "\nprintf '\\nKIBBLE-UV CODE=%d\\n' \"$?\"\n")
 	}
+	if sourceBuilt(plan) {
+		b.WriteString(historyRestore)
+	}
 	for _, in := range plan.Installs {
 		if in.Bootstrap != "" && (!plan.Uv || in.Bootstrap != uvInstall) {
 			fmt.Fprintf(&b, "%s >/dev/null 2>&1 || true\n", in.Bootstrap)
@@ -197,6 +213,9 @@ printf '\nKIBBLE-PKGS CODE=%%d\n' "$?"
 printf '\nKIBBLE-BUILD CODE=%%d\n' "$code"
 if [ "$code" -ne 0 ]; then printf '%%s\n' "$out" | tail -n 12; printf '\nKIBBLE-ABORT\n'; exit 0; fi
 `, installSecs, shellSafe(cmd))
+	}
+	if sourceBuilt(plan) {
+		b.WriteString("rm -rf .git\n" + sessionRepo)
 	}
 	if len(plan.Installs) > 0 {
 		b.WriteString(newShellPath)
