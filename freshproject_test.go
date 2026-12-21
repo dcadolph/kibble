@@ -49,3 +49,55 @@ func TestClassifyExampleFresh(t *testing.T) {
 		})
 	}
 }
+
+// TestFreshProjectRepo checks that a fresh project starts as a repository
+// only when its document assumes the reader's own, and that the commit kibble
+// supplies there comes back as setup with its reason, never as a verified
+// line of the document.
+func TestFreshProjectRepo(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		AssumesRepo bool
+		WantInit    bool
+	}{{ // Test 0: the document assumes the reader's repository.
+		AssumesRepo: true, WantInit: true,
+	}, { // Test 1: a new directory, as the reader's would be.
+		AssumesRepo: false, WantInit: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			plan := &kplan.Plan{
+				Repo: "repo", Binaries: []string{"tool"}, Installs: []kplan.PlanInstall{{Cmd: "true"}},
+				Steps: []kplan.PlanStep{{
+					ID: "b1", Doc: "docs/new.md", Fresh: true, AssumesRepo: test.AssumesRepo,
+					Lines: []kplan.PlanLine{
+						{
+							Cmd: kplan.ExistingWorkCommit, Note: kplan.ExistingWorkNote,
+							Supplied: true,
+						},
+						{Cmd: "tool build"},
+					},
+				}},
+			}
+			script, _ := sessionScript(plan, 60, 60)
+			enter := strings.Index(script, freshEnter)
+			if enter < 0 {
+				t.Fatal("script does not enter the fresh project")
+			}
+			if got := strings.Contains(script[enter:], freshEnter+freshRepo); got != test.WantInit {
+				t.Errorf("git init after entering = %t, want %t", got, test.WantInit)
+			}
+			out := sessionOut("KIBBLE-BUILD CODE=0", "KIBBLE-HAVE tool", "KIBBLE-STEP b1 START",
+				"KIBBLE-LINE b1:0 CODE=0 CWD="+freshProjectDir,
+				"KIBBLE-LINE b1:1 CODE=0 CWD="+freshProjectDir, "KIBBLE-DONE")
+			res := classifyExample(InstallStep{Repo: "repo", Kind: "example"}, plan, out, nil, 0,
+				lineTimeout, sessionEnd{})
+			commit := res.example.Steps[0].Lines[0]
+			if !commit.Setup || commit.Note != kplan.ExistingWorkNote {
+				t.Errorf("commit setup %t note %q, want setup with %q", commit.Setup, commit.Note,
+					kplan.ExistingWorkNote)
+			}
+		})
+	}
+}

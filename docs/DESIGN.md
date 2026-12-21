@@ -716,6 +716,18 @@ the checkout held nothing, so a file it names is checked for at run time rather 
 assumed. A block that only installs is passed over in finding the first runnable one.
 Every result from such a document says "fresh project".
 
+A fresh project starts as a repository only when its document assumes the reader is
+already in one: it runs a command that reads git history, a `goreleaser build` or
+`release`, `git tag`, `git describe`, or `git log`, and no block runs `git init`. Then the
+directory is made a repository, and right before the first such command kibble commits
+whatever the earlier blocks wrote, once, as the reader's existing work. That commit is a
+setup line with the note "the document assumes an existing repository", never counted as
+verified and never credited to the document. goreleaser's quick start had stopped on
+"needs git history" at its build and both releases, and now each reaches what it reaches
+next. kibble never invents a remote, so in such a project a git line that talks to one is
+skipped as needing a remote the reader owns, and a tool that asks for one says so in its
+own words. A document that runs `git init` itself gets nothing added.
+
 A document that calls `uv` or `uvx` gets a pinned uv, installed before anything runs from
 the release's static archive and checked against its published checksum, and the evidence
 records the version. Without it the planner knew no `uv` command and left every uv block
