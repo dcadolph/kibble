@@ -46,6 +46,9 @@ type Result struct {
 	// Image is the container image kibble selected for the step's toolchain,
 	// empty when the step ran in the configured default.
 	Image string
+	// Uv is the uv release the session installed because a document calls
+	// uv or uvx, empty when it installed none.
+	Uv string
 	// platform is the platform the step's container ran on, zero until a run
 	// or the report fills it.
 	platform sandbox.Platform

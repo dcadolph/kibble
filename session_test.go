@@ -608,3 +608,40 @@ func TestSessionScriptProbe(t *testing.T) {
 		})
 	}
 }
+
+// TestSessionScriptFresh checks that only a document that creates a project
+// moves into the empty directory, after the checkout is reset for it.
+func TestSessionScriptFresh(t *testing.T) {
+	t.Parallel()
+	plan := &kplan.Plan{
+		Repo: "repo", Installs: []kplan.PlanInstall{{Cmd: "true"}}, Binaries: []string{"tool"},
+		Steps: []kplan.PlanStep{
+			{ID: "b1", Doc: "README.md", Lines: []kplan.PlanLine{{Cmd: "tool run"}}},
+			{ID: "b2", Doc: "docs/new.md", Fresh: true, Lines: []kplan.PlanLine{{Cmd: "uv init app"}}},
+			{ID: "b3", Doc: "docs/new.md", Fresh: true, Lines: []kplan.PlanLine{{Cmd: "uv sync"}}},
+			{ID: "b4", Doc: "docs/more.md", Lines: []kplan.PlanLine{{Cmd: "tool check"}}},
+		},
+	}
+	script, _ := sessionScript(plan, 240, 90)
+	if got := strings.Count(script, freshEnter); got != 1 {
+		t.Fatalf("fresh directory entered %d times, want 1:\n%s", got, script)
+	}
+	enter := strings.Index(script, freshEnter)
+	for _, tc := range []struct {
+		Marker    string
+		WantAfter bool
+	}{
+		{Marker: "KIBBLE-STEP b1 START", WantAfter: false},
+		{Marker: "KIBBLE-STEP b2 START", WantAfter: true},
+	} {
+		if got := strings.Index(script, tc.Marker) > enter; got != tc.WantAfter {
+			t.Errorf("%s after the fresh directory = %t, want %t", tc.Marker, got, tc.WantAfter)
+		}
+	}
+	if reset := strings.LastIndex(script[:enter], treeRestore); reset < 0 {
+		t.Error("the checkout is not reset before the fresh document")
+	}
+	if out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput(); err != nil {
+		t.Errorf("script does not parse: %v\n%s", err, out)
+	}
+}

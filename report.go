@@ -76,6 +76,7 @@ func reportJSON(w io.Writer, results []Result) {
 		Reason string `json:"reason,omitempty"`
 		Code   int    `json:"code"`
 		Detail string `json:"detail,omitempty"`
+		Note   string `json:"note,omitempty"`
 		// Synthetic names the files kibble fabricated for this line, so a
 		// consumer can tell a pass against the document's own inputs from a
 		// pass against inputs kibble invented.
@@ -88,6 +89,7 @@ func reportJSON(w io.Writer, results []Result) {
 		ID      string    `json:"id"`
 		Doc     string    `json:"doc,omitempty"`
 		Heading string    `json:"heading,omitempty"`
+		Session string    `json:"session,omitempty"`
 		Lines   []lineRow `json:"lines"`
 	}
 	// evidenceRow records what the verdict was established against. A status
@@ -99,6 +101,7 @@ func reportJSON(w io.Writer, results []Result) {
 		Platform    string   `json:"platform"`
 		Emulated    bool     `json:"emulated,omitempty"`
 		Image       string   `json:"image,omitempty"`
+		Uv          string   `json:"uv,omitempty"`
 		Network     string   `json:"network"`
 		Credentials string   `json:"credentials"`
 		Synthetic   []string `json:"synthetic_inputs,omitempty"`
@@ -137,10 +140,13 @@ func reportJSON(w io.Writer, results []Result) {
 		if r.example != nil {
 			for _, s := range r.example.Steps {
 				sr := stepRow{ID: s.ID, Doc: s.Doc, Heading: s.Heading}
+				if s.Fresh {
+					sr.Session = freshLabel
+				}
 				for _, l := range s.Lines {
 					sr.Lines = append(sr.Lines, lineRow{
 						Cmd: l.Cmd, Status: string(l.Status), Reason: string(l.Reason),
-						Code: l.Code, Detail: l.Detail, Synthetic: l.Synthetic, Setup: l.Setup,
+						Code: l.Code, Detail: l.Detail, Note: l.Note, Synthetic: l.Synthetic, Setup: l.Setup,
 					})
 					synthetic = append(synthetic, l.Synthetic...)
 				}
@@ -149,7 +155,7 @@ func reportJSON(w io.Writer, results []Result) {
 		}
 		out.Evidence = evidenceRow{
 			Platform: r.platform.Name(), Emulated: r.platform.Emulated(), Image: r.Image,
-			Network: "enabled", Credentials: "none",
+			Uv: r.Uv, Network: "enabled", Credentials: "none",
 			Synthetic: dedupe(synthetic), RanAt: ranAt,
 		}
 		rows = append(rows, out)

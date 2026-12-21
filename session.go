@@ -78,6 +78,16 @@ const treeRestore = `if [ -f ` + treeStash + ` ]; then
 fi
 `
 
+// freshEnter moves a document's shell into an empty directory, for a document
+// whose first runnable block creates a project. The installed tools stay as
+// they are, and only the working directory changes. The directory is not a
+// git repository, as a reader's new directory is not, so the commit identity
+// the checkout's repository carries is given through the environment.
+const freshEnter = `rm -rf ` + freshProjectDir + ` && mkdir -p ` + freshProjectDir + ` && cd ` + freshProjectDir + ` || exit
+export GIT_AUTHOR_NAME=kibble GIT_AUTHOR_EMAIL=kibble@localhost
+export GIT_COMMITTER_NAME=kibble GIT_COMMITTER_EMAIL=kibble@localhost
+`
+
 // gitEditorPath is where the session writes the editor git opens.
 const gitEditorPath = "/tmp/kibble-git-editor"
 
@@ -169,8 +179,11 @@ apt-get install -y -qq --no-install-recommends %s >/dev/null 2>&1
 printf '\nKIBBLE-PKGS CODE=%%d\n' "$?"
 `, strings.Join(plan.Packages, " "))
 	}
+	if plan.Uv {
+		b.WriteString(uvInstall + "\nprintf '\\nKIBBLE-UV CODE=%d\\n' \"$?\"\n")
+	}
 	for _, in := range plan.Installs {
-		if in.Bootstrap != "" {
+		if in.Bootstrap != "" && (!plan.Uv || in.Bootstrap != uvInstall) {
 			fmt.Fprintf(&b, "%s >/dev/null 2>&1 || true\n", in.Bootstrap)
 		}
 		cmd := in.Cmd
@@ -260,6 +273,9 @@ done
 				b.WriteString(treeRestore + "rm -rf .git\n" + sessionRepo)
 			} else {
 				b.WriteString("(\ncd /work/repo\n")
+			}
+			if s.Fresh {
+				b.WriteString(freshEnter)
 			}
 			doc, opened = s.Doc, true
 		}

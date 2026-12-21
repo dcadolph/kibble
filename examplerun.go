@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/sandbox"
 )
@@ -38,6 +39,12 @@ type exampleStep struct {
 	Doc string
 	// Heading is the section heading the block appears under.
 	Heading string
+	// Fresh marks a step whose document ran in an empty directory rather
+	// than in the checkout.
+	Fresh bool
+	// Includes marks a step whose document gives code through an include
+	// directive kibble does not render.
+	Includes bool
 	// Lines are the line outcomes in documented order.
 	Lines []lineResult
 }
@@ -65,6 +72,14 @@ type lineResult struct {
 	Setup bool
 	// output is what the line printed, kept for dependency analysis.
 	output string
+	// sig is the signature that convicted the line, empty for any other
+	// verdict, and sigLine is the line of output it matched.
+	sig     evidence.Signature
+	sigLine string
+	// missingFile marks a gap that is a file no documented step creates.
+	missingFile bool
+	// Note is the plan's remark on the line, carried whatever its verdict.
+	Note string
 	// cwd is the directory the line ran in, empty when the session did not say.
 	cwd string
 }

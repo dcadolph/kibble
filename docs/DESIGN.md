@@ -631,6 +631,60 @@ fact. Questions about the tool itself, `--version` and `--help`, still run. To h
 watcher actually verified rather than skipped, give it `background: true` and a
 `readyLog`, which is the one thing kibble cannot infer.
 
+Some documents start a project rather than work in one. A document whose first runnable
+block runs a scaffold, `uv init`, `go mod init`, `cargo new` or `cargo init`, `poetry new`
+or `poetry init`, an `init` or `create` from npm, pnpm, yarn, or bun, or an `npx create-`
+package, runs in an empty directory instead of the checkout. Run in the checkout, typer's
+packaging tutorial and goreleaser's quick start each met the repository's own project
+instead of the one they create, and the result said nothing about either document. Only
+the working directory changes: the installed tools stay, the directory is not a git
+repository, as a reader's new directory is not, and the planner reads the document as if
+the checkout held nothing, so a file it names is checked for at run time rather than
+assumed. A block that only installs is passed over in finding the first runnable one.
+Every result from such a document says "fresh project".
+
+A document that calls `uv` or `uvx` gets a pinned uv, installed before anything runs from
+the release's static archive and checked against its published checksum, and the evidence
+records the version. Without it the planner knew no `uv` command and left every uv block
+out, so typer's tutorial lost `uv init`, `uv add`, and `uv sync` and then failed on the
+package they make. The same pinned uv bootstraps a documented `uv tool install`. A session
+whose uv install fails has no verdict.
+
+A block the plan leaves out can still be why a later line fails. When a convicted line's
+evidence names something, the module a program could not import, the program a step could
+not run, or the package a registry does not have, and an unrun line names it too, the
+verdict is `BLOCKED` with the reason `depends-on-unrun`. Names compare as whole words with
+hyphens and underscores alike, since `uv init --package rick-portal-gun` makes the module
+`rick_portal_gun`, and a path or module path gives each part as a word, so the project a
+scaffold names, the package an add installs, and the directory a line enters all count.
+A failure whose evidence names nothing, or names something no unrun line does, still
+convicts: an unrelated failure after a long tutorial's skipped blocks is evidence like any
+other.
+
+A prompted block runs its `$` lines and nothing else, with one exception. typer's
+packaging tutorial shows `$ uv init --package rick-portal-gun`, then the comment "// Enter
+the new project directory" and `cd ./rick-portal-gun` with no prompt, so the page renders
+the cd as output and every later line ran one directory too high. An unprompted line runs
+when it is a bare `cd` into a relative directory an earlier line of the same block just
+created, by `mkdir` or by the project a scaffold names, and the line right before it is a
+`//` or `#` comment. The line carries a note saying it was shown without a prompt, so the
+report is honest about what it ran that the page does not mark as a command. Nothing else
+unprompted runs.
+
+A line that only opens an editor or file browser, `code`, `subl`, `vim`, `nvim`, `nano`,
+`emacs`, `idea`, `zed`, `$EDITOR`, `open`, or `xdg-open`, on one path or `.`, is skipped on
+its own as "opens an editor", and the rest of its block runs. typer's setup block ends with
+`code ./`, and with that line unknown the block was left out, `uv add typer` and the
+virtual environment's activation with it. An editor given anything else stays unknown.
+
+Some documents give their code through include directives the site renders, mkdocs'
+`{* path *}` or the snippets extension's `--8<--`. kibble does not render them, so a module
+or file such a document hands the reader is missing in the session. In such a document a
+missing-module failure, or a gap for a file no step creates, reads `BLOCKED` with the
+reason `unrendered-include`. The check is per document, and every other failure there
+convicts as usual. The example result counts the documents that give code this way, so
+the gap in coverage is visible.
+
 ## Drift, in both directions
 
 After a successful install, kibble compares the documentation against the binary itself.

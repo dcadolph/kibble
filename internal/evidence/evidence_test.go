@@ -396,3 +396,39 @@ func TestLiterals(t *testing.T) {
 		})
 	}
 }
+
+// TestSubject checks the name each signature's matched line says is missing.
+func TestSubject(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Sig         Signature
+		Line        string
+		WantSubject string
+	}{{ // Test 0: a Python module, named by its top-level package.
+		Sig: MissingModule, Line: "ModuleNotFoundError: No module named 'rick_portal_gun.main'",
+		WantSubject: "rick_portal_gun",
+	}, { // Test 1: a Node package.
+		Sig: MissingModule, Line: "Error: Cannot find module 'express/lib/router'", WantSubject: "express",
+	}, { // Test 2: a scoped Node package.
+		Sig: MissingModule, Line: "Error: Cannot find package '@scope/pkg/x'", WantSubject: "@scope/pkg",
+	}, { // Test 3: a Node path names a file, not a package.
+		Sig: MissingModule, Line: "Error: Cannot find module './build/index.js'", WantSubject: "",
+	}, { // Test 4: a program a step could not run.
+		Sig: MissingTool, Line: "bash: protoc: command not found", WantSubject: "protoc",
+	}, { // Test 5: a crate the registry does not have.
+		Sig: UnknownPackage, Line: "error: could not find `ripgrepp` in registry `crates-io`",
+		WantSubject: "ripgrepp",
+	}, { // Test 6: a signature that names nothing.
+		Sig: Crash, Line: "panic: runtime error", WantSubject: "",
+	}, { // Test 7: a line the signature's wording does not carry.
+		Sig: MissingModule, Line: "ImportError: cannot import name 'x'", WantSubject: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantSubject, Subject(test.Sig, test.Line)); diff != "" {
+				t.Errorf("subject mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
