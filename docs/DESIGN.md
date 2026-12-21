@@ -277,8 +277,12 @@ arguments it refuses, a module or a program the document never installs, a libra
 the loader cannot find, a 404 on a URL the line writes, a host the line writes that
 does not resolve, a download that is not the archive format the line unpacks it as, a
 parse error naming a file the line passes, code that does not compile, a tool version
-outside the range the project pins, a setting the tool rejects, and a crash. The
-catalog is closed on purpose. Every signature is tied to a real documentation bug,
+outside the range the project pins, a setting the tool rejects, a sed expression the
+line writes that sed rejects, a Go module the line installs that no one can install
+because its files have names the module zip refuses, and a crash. The second of those
+says in its detail that the cause is files in the module, so the fix is a rename and a
+new tag, as miller's three test inputs with `'`, `;`, and a backtick in their names
+showed. The catalog is closed on purpose. Every signature is tied to a real documentation bug,
 each one ships with a near miss that must not match, and a new one needs a case of its
 own before it goes in. Without a match the line is `BLOCKED` with the reason
 `no-evidence`.

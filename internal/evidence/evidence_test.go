@@ -432,3 +432,43 @@ func TestSubject(t *testing.T) {
 		})
 	}
 }
+
+// TestFindExpressionAndModule checks the expression-syntax and
+// uninstallable-module signatures against their stored cases and near misses.
+func TestFindExpressionAndModule(t *testing.T) {
+	t.Parallel()
+	sed := "sed: -e expression #1, char 7: unterminated `s' command\n"
+	zip := "go: downloading github.com/johnkerl/miller/v6 v6.24.0\n" +
+		"go: github.com/johnkerl/miller/v6/cmd/mlr@latest: create zip: test/input/prepipe-quoting/a'b.dkvp: " +
+		"malformed file path \"test/input/prepipe-quoting/a'b.dkvp\": invalid char '\\''\n"
+	tests := []struct {
+		Output  string
+		Cmd     string
+		WantSig Signature
+		WantOK  bool
+	}{{ // Test 0: sed rejects the expression the line writes.
+		Output: sed, Cmd: "rg foo | xargs sed -i 's/foo/'", WantSig: ExpressionSyntax, WantOK: true,
+	}, { // Test 1: the same through -e.
+		Output: sed, Cmd: "sed -n -e 's/foo/' file.txt", WantSig: ExpressionSyntax, WantOK: true,
+	}, { // Test 2: an expression assembled from a variable is not one the line writes.
+		Output: sed, Cmd: "sed -i \"s/$FROM/\" file.txt",
+	}, { // Test 3: a script read from a file is not on the line.
+		Output: sed, Cmd: "sed -f fix.sed file.txt",
+	}, { // Test 4: no sed on the line, so a script the line runs called it.
+		Output: sed, Cmd: "./scripts/rename.sh",
+	}, { // Test 5: miller's documented go install, the module the line names.
+		Output: zip, Cmd: "go install github.com/johnkerl/miller/v6/cmd/mlr@latest",
+		WantSig: UninstallableModule, WantOK: true,
+	}, { // Test 6: a dependency's bad file names are out of the document's sight.
+		Output: zip, Cmd: "go install github.com/acme/tool@latest",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			sig, _, ok := Find(test.Output, test.Cmd, Context{})
+			if ok != test.WantOK || sig != test.WantSig {
+				t.Errorf("Find = %q %v, want %q %v", sig, ok, test.WantSig, test.WantOK)
+			}
+		})
+	}
+}

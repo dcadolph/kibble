@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dcadolph/kibble/internal/config"
+	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -831,11 +832,11 @@ func TestEmptyPipelineSkips(t *testing.T) {
 		t.Errorf("segfault: status = %s, want %s", lr.Status, StatusFail)
 	}
 	// A sed that failed for another reason is not excused as an empty search.
-	// No catalog signature reads sed's own wording, so it is blocked.
+	// Its expression is written on the line, so its syntax error convicts.
 	lr = classifyLineResult(lineResult{Cmd: "rg foo | xargs sed -i 's/foo/'"},
 		kplan.PlanLine{}, lineOutcome{code: 123, output: "sed: -e expression #1, char 7: unterminated `s' command"}, false, nil, lineTimeout)
-	if lr.Status != StatusBlocked || lr.Reason != ReasonNoEvidence {
-		t.Errorf("verdict = %s %q, want %s %q", lr.Status, lr.Reason, StatusBlocked, ReasonNoEvidence)
+	if lr.Status != StatusFail || lr.sig != evidence.ExpressionSyntax {
+		t.Errorf("verdict = %s %q, want %s %q", lr.Status, lr.sig, StatusFail, evidence.ExpressionSyntax)
 	}
 }
 
