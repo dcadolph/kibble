@@ -91,6 +91,10 @@ type PlanInstall struct {
 	// that download is the session's install because no other documented
 	// install puts the tool on PATH. Examples run against it say so.
 	Release string `json:"release,omitempty"`
+	// Source marks a documented source build used as the session's install
+	// because no other documented route puts the tool on PATH. Examples run
+	// against it say so, and count only when the source build itself verified.
+	Source bool `json:"source,omitempty"`
 }
 
 // PlanStep is one documented code block prepared for execution.
