@@ -304,7 +304,12 @@ verdict claims the documented step works:
   against the release archive a documented download put in place, because no package,
   `go install`, or clone install did. The detail names the asset, which is the one built
   for the container's platform. A release block for another platform, or one whose URL
-  holds a variable the block never sets, is never the session's install.
+  holds a variable the block never sets, is never the session's install. The one
+  exception is an asset built only for amd64 on an arm64 machine, such as shellcheck's
+  only Linux tarball on an Apple silicon Mac: it runs under emulation, and every result
+  from that run says "emulated amd64". A timeout there reads `BLOCKED` with the reason
+  `emulated`, since the emulation can be what ran out of time. A hosted runner is amd64
+  and runs the asset natively.
 - An example row whose detail opens with "ran on the tool the documented source build
   installed" ran against what a documented `./configure` or cmake build put on PATH,
   because no package, `go install`, clone, or release download did. jq documents only

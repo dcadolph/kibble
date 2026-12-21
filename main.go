@@ -294,6 +294,7 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		// not a route to it. Kept as an install, it became the tool under test,
 		// and uv's report described ruff. Package installs still run as example
 		// lines, since the planner only leaves owned installs to the installer.
+		nativeReleaseWins(steps)
 		seen := installRoutes(steps)
 		steps = owned.keep(steps)
 		own := slices.DeleteFunc(slices.Clone(steps), func(s InstallStep) bool { return !owned.owns(s) })
@@ -477,7 +478,8 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 			}
 			continue
 		case s.Kind == "release-binary":
-			if release == nil && len(s.Block) > 0 {
+			// An asset the machine runs natively wins over one it would emulate.
+			if (release == nil || release.Emulated && !s.emulate) && len(s.Block) > 0 {
 				release = releaseInstall(s)
 			}
 			continue
@@ -536,7 +538,7 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 // archive unpacks beside the repository rather than inside the copy the
 // examples run in.
 func releaseInstall(s InstallStep) *kplan.PlanInstall {
-	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Dir: "/work", Release: s.Module}
+	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Dir: "/work", Release: s.Module, Emulated: s.emulate}
 	if kplan.IsSimpleWord(s.Repo) {
 		in.Binary = s.Repo
 	}

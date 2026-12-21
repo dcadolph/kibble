@@ -54,6 +54,16 @@ reports which steps a brand-new user could actually complete.
   guess. When no package, `go install`, or clone install gives the example session a
   binary, the runnable release recipe does, in the same image, and every example result
   names the asset it ran on.
+- Runs a release asset built only for amd64 under emulation on an arm64 machine, when
+  the documents offer no asset that machine runs natively. shellcheck's only Linux asset
+  is an x86_64 tarball, so on an Apple silicon Mac its release route and its examples
+  never ran. The run asks Docker for linux/amd64 and uses the amd64 build of
+  `buildpack-deps:stable` named by its digest, never by its tag, so on Docker's classic
+  image store the pull cannot replace the native image every other step runs in. Every
+  result reached that way says "emulated amd64", and the platform in its evidence is
+  linux/amd64. A timeout under emulation, of the install or of an example line, reads
+  `BLOCKED` with the reason `emulated`, since the emulation is several times slower and
+  can be what ran out of time. A failure keeps its verdict.
 - Runs the examples on a documented source build when no package, `go install`, clone,
   or release download gives the session a binary. jq documents only `./configure`,
   `make`, and `make install`, and its examples were skipped while its source build passed.

@@ -91,6 +91,9 @@ type PlanInstall struct {
 	// that download is the session's install because no other documented
 	// install puts the tool on PATH. Examples run against it say so.
 	Release string `json:"release,omitempty"`
+	// Emulated marks a release download built only for amd64 that the
+	// session runs under emulation on a machine of another architecture.
+	Emulated bool `json:"emulated,omitempty"`
 	// Source marks a documented source build used as the session's install
 	// because no other documented route puts the tool on PATH. Examples run
 	// against it say so, and count only when the source build itself verified.
