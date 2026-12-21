@@ -367,7 +367,7 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 		for i, l := range s.Lines {
 			key := fmt.Sprintf("%s:%d", s.ID, i)
 			lr := lineResult{Cmd: docblock.Flatten(l.Cmd), Code: -1, Line: l.Line, Synthetic: l.Synthetic,
-				Setup: l.File != "" || shell.SetupOnly(l.Cmd), Note: l.Note}
+				Setup: l.File != "" || l.Supplied || shell.SetupOnly(l.Cmd), Note: l.Note}
 			o, seen := outcomes[key]
 			o.roots = roots
 			switch {

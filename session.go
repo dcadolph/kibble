@@ -72,6 +72,11 @@ fi
 // in.
 const docsRC = "/tmp/kibble-docs-rc"
 
+// freshRepo makes a fresh project a repository, for a document that expects
+// its reader to be in one already. The commit identity comes from the
+// environment freshEnter sets.
+const freshRepo = "git init -q >/dev/null 2>&1\n"
+
 // treeStash is where the session keeps the working tree as the install and
 // the fixtures left it.
 const treeStash = "/tmp/kibble-tree.tar"
@@ -302,6 +307,9 @@ done
 			}
 			if s.Fresh {
 				b.WriteString(freshEnter)
+			}
+			if s.Fresh && s.AssumesRepo {
+				b.WriteString(freshRepo)
 			}
 			doc, opened = s.Doc, true
 		}

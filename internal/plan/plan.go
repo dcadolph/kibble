@@ -136,6 +136,9 @@ type PlanStep struct {
 	// project. Such a document runs in an empty directory rather than in the
 	// checkout, as its reader would, with the tools still installed.
 	Fresh bool `json:"fresh,omitempty"`
+	// AssumesRepo marks a step of a fresh project whose document expects the
+	// reader's own repository, so the project starts as one.
+	AssumesRepo bool `json:"assumesRepo,omitempty"`
 	// ReadyLog is output that marks a background step ready.
 	ReadyLog string `json:"readyLog,omitempty"`
 }
@@ -178,6 +181,9 @@ type PlanLine struct {
 	Synthetic []string `json:"synthetic,omitempty"`
 	// Line is the 1-based README line the command sits on, 0 when unknown.
 	Line int `json:"line,omitempty"`
+	// Supplied marks a line kibble adds that the document does not write. It
+	// runs as setup and is never credited to the document.
+	Supplied bool `json:"supplied,omitempty"`
 	// File is the path a titled code block names when this line writes the
 	// block's content to it. Documentation sites show a file the reader is to
 	// create as a block titled with its name, and a later line that reads it
@@ -264,6 +270,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 		cfg:      cfg,
 		routes:   sessionRoutes(installs),
 	}
+	pl.assumesRepo = fresh && assumesRepo(markdown)
 	for _, b := range binaries {
 		pl.binaries[b] = true
 	}
@@ -341,6 +348,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 	includes := docblock.HasIncludes(markdown)
 	for i := range p.Steps {
 		p.Steps[i].Fresh = fresh
+		p.Steps[i].AssumesRepo = pl.assumesRepo
 		p.Steps[i].Includes = includes
 	}
 	return p
@@ -464,6 +472,11 @@ type planner struct {
 	cfg *config.ExamplesConfig
 	// routes are the install routes the session took.
 	routes []string
+	// assumesRepo is set for a fresh project whose document expects the
+	// reader's own repository.
+	assumesRepo bool
+	// committed is set once the existing-work commit is planned.
+	committed bool
 }
 
 // addBlock processes one shell-looking code block into a plan step. Blocks
@@ -605,6 +618,11 @@ func (pl *planner) addBlock(block docblock.Block) {
 			if reRunsCd.MatchString(flat) {
 				pl.moved = true
 			}
+		}
+		if pl.assumesRepo && !pl.committed && line.Skip == "" && needsHistory(flat) {
+			commit := PlanLine{Cmd: ExistingWorkCommit, Note: ExistingWorkNote, Supplied: true}
+			step.Lines = append(step.Lines, commit)
+			pl.committed = true
 		}
 		step.Lines = append(step.Lines, line)
 		showing = true
