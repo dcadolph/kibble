@@ -7,6 +7,7 @@
 package evidence
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -53,6 +54,12 @@ const (
 	// RejectedSetting means a tool rejected the value of a setting it reads,
 	// such as an environment variable, that the document or its build sets.
 	RejectedSetting Signature = "rejected-setting"
+	// ExpressionSyntax means sed rejected an expression the document writes
+	// on the line.
+	ExpressionSyntax Signature = "expression-syntax"
+	// UninstallableModule means the Go module a documented go install names
+	// holds files the module zip refuses, so no reader can install it.
+	UninstallableModule Signature = "uninstallable-module"
 	// Crash means a program died with a traceback, a panic, or a fatal signal.
 	Crash Signature = "crash"
 )
@@ -75,13 +82,30 @@ var meanings = map[Signature]string{
 	BuildError:              "the code the docs build does not compile",
 	UnsatisfiablePin:        "the project pins a tool version the install does not match",
 	RejectedSetting:         "the tool rejected a setting the docs or their build make",
-	Crash:                   "the program crashed",
+	ExpressionSyntax:        "sed rejected the expression the docs write",
+	UninstallableModule: "no one can install the module the docs name: files in it have names " +
+		"the Go module zip refuses, so the fix is renaming those files and tagging a release",
+	Crash: "the program crashed",
 }
 
 // Meaning returns the signature's reading in plain words, or empty for a
 // name outside the catalog.
 func (s Signature) Meaning() string {
 	return meanings[s]
+}
+
+// Reading returns what the matched line shows in plain words: the
+// signature's meaning, or for a Go module version without the package the
+// line installs, the package and the version, since that message carries no
+// cause to name.
+func (s Signature) Reading(line string) string {
+	if s == UnknownPackage {
+		if m := reModuleLacksPackage.FindStringSubmatch(line); m != nil {
+			return fmt.Sprintf("the docs install %s, but the module version Go resolves (%s) "+
+				"does not contain it", m[2], m[1])
+		}
+	}
+	return s.Meaning()
 }
 
 // Context carries what the document says about the line, which some
@@ -121,6 +145,8 @@ var catalog = []struct {
 	{UsageRejected, wording(reUsageRejected)},
 	{UnsatisfiablePin, wording(reVersionGate)},
 	{RejectedSetting, wording(reRejectedSetting)},
+	{ExpressionSyntax, expressionSyntax},
+	{UninstallableModule, uninstallableModule},
 	{MissingTool, missingTool},
 	{NotFoundURL, notFoundURL},
 	{DNSTypo, dnsTypo},
@@ -217,17 +243,125 @@ func missingTool(lines []string, _ string, doc Context) (string, bool) {
 	return "", false
 }
 
-// reUnknownCrate matches cargo answering that its registry has no crate by a
-// name, capturing the name.
-var reUnknownCrate = regexp.MustCompile("could not find `([^`]+)` in registry `[^`]+`")
+var (
+	// reUnknownCrate matches cargo answering that its registry has no crate by
+	// a name, capturing the name.
+	reUnknownCrate = regexp.MustCompile("could not find `([^`]+)` in registry `[^`]+`")
+	// reModuleLacksPackage matches the go command resolving a module version
+	// that has no package by the path it was asked for, capturing the version
+	// and the package.
+	reModuleLacksPackage = regexp.MustCompile(`module \S+ found \(([^)]+)\), but does not contain package (\S+)`)
+)
 
 // unknownPackage convicts when a registry has no package by a name the line
 // itself writes, so a dependency the project pulls in out of sight cannot
-// pass for a name the document got wrong.
+// pass for a name the document got wrong. A Go module version without the
+// package the line installs counts the same, whatever made Go resolve that
+// version: miller's v6 install through the proxy resolves to v5, which has no
+// v6 path, and a typo in the path reads the same way.
 func unknownPackage(lines []string, cmd string, _ Context) (string, bool) {
 	words := strings.Fields(cmd)
 	for _, l := range lines {
-		m := reUnknownCrate.FindStringSubmatch(l)
+		if m := reUnknownCrate.FindStringSubmatch(l); m != nil && slices.Contains(words, m[1]) {
+			return l, true
+		}
+		if m := reModuleLacksPackage.FindStringSubmatch(l); m != nil && installsPackage(words, m[2]) {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+// installsPackage reports whether a word of the line, without its @version,
+// is the Go package pkg.
+func installsPackage(words []string, pkg string) bool {
+	for _, w := range words {
+		if path, _, _ := strings.Cut(w, "@"); path == pkg {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	// reSedExpression matches sed rejecting an expression it was given on the
+	// command line. A script read from a file is reported by file and line.
+	reSedExpression = regexp.MustCompile(`^sed: -e expression #\d+, char \d+: `)
+	// reShellVarRef matches a shell variable reference, which makes an
+	// expression one the line assembles rather than one it writes.
+	reShellVarRef = regexp.MustCompile(`\$\{?[A-Za-z_]`)
+)
+
+// expressionSyntax convicts when sed rejects an expression and every sed on
+// the line is given its expression written out, with no variable in it, so
+// the expression sed read is one the document wrote.
+func expressionSyntax(lines []string, cmd string, _ Context) (string, bool) {
+	line, ok := firstMatch(lines, reSedExpression)
+	if !ok {
+		return "", false
+	}
+	exprs := sedExpressions(cmd)
+	if len(exprs) == 0 {
+		return "", false
+	}
+	for _, e := range exprs {
+		if reShellVarRef.MatchString(e) {
+			return "", false
+		}
+	}
+	return line, true
+}
+
+// sedExpressions returns the expression arguments of every sed the line runs:
+// each -e or --expression value, else the first word that is not an option.
+// A sed that reads its script from a file with -f gives none.
+func sedExpressions(cmd string) []string {
+	words := strings.Fields(cmd)
+	var out []string
+	for i := 0; i < len(words); i++ {
+		if words[i] != "sed" {
+			continue
+		}
+		var exprs []string
+		file := false
+		j := i + 1
+		for ; j < len(words); j++ {
+			w := words[j]
+			switch {
+			case (w == "-e" || w == "--expression") && j+1 < len(words):
+				j++
+				exprs = append(exprs, words[j])
+				continue
+			case strings.HasPrefix(w, "--expression="):
+				exprs = append(exprs, strings.TrimPrefix(w, "--expression="))
+				continue
+			case w == "-f" || strings.HasPrefix(w, "--file"):
+				file = true
+				continue
+			case strings.HasPrefix(w, "-"):
+				continue
+			}
+			break
+		}
+		if len(exprs) == 0 && !file && j < len(words) {
+			exprs = append(exprs, words[j])
+		}
+		out = append(out, exprs...)
+	}
+	return out
+}
+
+// reCreateZip matches the go command refusing to zip a module, capturing the
+// path and version it was asked for.
+var reCreateZip = regexp.MustCompile(`^go: (\S+): create zip: .*: malformed file path `)
+
+// uninstallableModule convicts when the module the go command could not zip
+// is the one the line installs, so a dependency's bad file names out of the
+// document's sight stay unconvicted.
+func uninstallableModule(lines []string, cmd string, _ Context) (string, bool) {
+	words := strings.Fields(cmd)
+	for _, l := range lines {
+		m := reCreateZip.FindStringSubmatch(l)
 		if m != nil && slices.Contains(words, m[1]) {
 			return l, true
 		}
@@ -480,6 +614,9 @@ func Subject(sig Signature, line string) string {
 	case UnknownPackage:
 		if m := reUnknownCrate.FindStringSubmatch(line); m != nil {
 			return m[1]
+		}
+		if m := reModuleLacksPackage.FindStringSubmatch(line); m != nil {
+			return m[2]
 		}
 	}
 	return ""

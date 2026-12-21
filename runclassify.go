@@ -163,7 +163,7 @@ func convictBuild(res Result, step InstallStep, tail []string, code int) Result 
 		return res
 	}
 	res.Status = StatusFail
-	res.Detail = sig.Meaning() + ": " + line
+	res.Detail = sig.Reading(line) + ": " + line
 	return res
 }
 
