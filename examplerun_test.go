@@ -840,6 +840,25 @@ func TestEmptyPipelineSkips(t *testing.T) {
 	}
 }
 
+// TestGoModuleLacksPackage checks that a go install resolving to a module
+// version without the documented package convicts, and that its detail names
+// the package and the version without guessing a cause.
+func TestGoModuleLacksPackage(t *testing.T) {
+	t.Parallel()
+	out := "go: github.com/johnkerl/miller/v6/cmd/mlr@latest: module github.com/johnkerl/miller@latest " +
+		"found (v5.10.4+incompatible), but does not contain package github.com/johnkerl/miller/v6/cmd/mlr"
+	lr := classifyLineResult(lineResult{Cmd: "go install github.com/johnkerl/miller/v6/cmd/mlr@latest"},
+		kplan.PlanLine{}, lineOutcome{code: 1, output: out}, false, nil, lineTimeout)
+	if lr.Status != StatusFail || lr.sig != evidence.UnknownPackage {
+		t.Errorf("verdict = %s %q, want %s %q", lr.Status, lr.sig, StatusFail, evidence.UnknownPackage)
+	}
+	want := "exited 1: the docs install github.com/johnkerl/miller/v6/cmd/mlr, but the module version " +
+		"Go resolves (v5.10.4+incompatible) does not contain it: " + out
+	if diff := cmp.Diff(want, lr.Detail); diff != "" {
+		t.Errorf("detail mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // TestNonzeroOKCap checks that a documented nonzero exit excuses only an
 // ordinary program exit, so a crash or a missing command cannot be laundered
 // into a pass by a note that some nonzero exits are expected.

@@ -422,6 +422,10 @@ func TestSubject(t *testing.T) {
 		Sig: Crash, Line: "panic: runtime error", WantSubject: "",
 	}, { // Test 7: a line the signature's wording does not carry.
 		Sig: MissingModule, Line: "ImportError: cannot import name 'x'", WantSubject: "",
+	}, { // Test 8: a Go package the module version Go resolves does not contain.
+		Sig: UnknownPackage, Line: "module github.com/acme/tool@latest found (v1.2.0), " +
+			"but does not contain package github.com/acme/tool/cmd/tooll",
+		WantSubject: "github.com/acme/tool/cmd/tooll",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -441,6 +445,8 @@ func TestFindExpressionAndModule(t *testing.T) {
 	zip := "go: downloading github.com/johnkerl/miller/v6 v6.24.0\n" +
 		"go: github.com/johnkerl/miller/v6/cmd/mlr@latest: create zip: test/input/prepipe-quoting/a'b.dkvp: " +
 		"malformed file path \"test/input/prepipe-quoting/a'b.dkvp\": invalid char '\\''\n"
+	proxy := "go: github.com/johnkerl/miller/v6/cmd/mlr@latest: module github.com/johnkerl/miller@latest " +
+		"found (v5.10.4+incompatible), but does not contain package github.com/johnkerl/miller/v6/cmd/mlr\n"
 	tests := []struct {
 		Output  string
 		Cmd     string
@@ -461,6 +467,17 @@ func TestFindExpressionAndModule(t *testing.T) {
 		WantSig: UninstallableModule, WantOK: true,
 	}, { // Test 6: a dependency's bad file names are out of the document's sight.
 		Output: zip, Cmd: "go install github.com/acme/tool@latest",
+	}, { // Test 7: through the proxy, miller's v6 install resolves to v5, which lacks the package.
+		Output: proxy, Cmd: "go install github.com/johnkerl/miller/v6/cmd/mlr@latest",
+		WantSig: UnknownPackage, WantOK: true,
+	}, { // Test 8: a typo in the package path reads the same and is the document's too.
+		Output: "go: github.com/acme/tool/cmd/tooll@latest: module github.com/acme/tool@latest found " +
+			"(v1.2.0), but does not contain package github.com/acme/tool/cmd/tooll\n",
+		Cmd: "go install github.com/acme/tool/cmd/tooll@latest", WantSig: UnknownPackage, WantOK: true,
+	}, { // Test 9: a package the line does not install is a dependency's, out of sight.
+		Output: proxy, Cmd: "go install github.com/acme/tool@latest",
+	}, { // Test 10: a package that only starts with the line's path is not that path.
+		Output: proxy, Cmd: "go install github.com/johnkerl/miller/v6/cmd@latest",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -468,6 +485,38 @@ func TestFindExpressionAndModule(t *testing.T) {
 			sig, _, ok := Find(test.Output, test.Cmd, Context{})
 			if ok != test.WantOK || sig != test.WantSig {
 				t.Errorf("Find = %q %v, want %q %v", sig, ok, test.WantSig, test.WantOK)
+			}
+		})
+	}
+}
+
+// TestReading checks the plain words a matched line gives its verdict detail.
+func TestReading(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Sig         Signature
+		Line        string
+		WantReading string
+	}{{ // Test 0: a signature reads as its meaning.
+		Sig: UnknownPackage, Line: "error: could not find `ripgrepp` in registry `crates-io`",
+		WantReading: "the docs install a package the registry does not have",
+	}, { // Test 1: a Go module version without the package names both, and no cause.
+		Sig: UnknownPackage,
+		Line: "go: github.com/johnkerl/miller/v6/cmd/mlr@latest: module github.com/johnkerl/miller@latest " +
+			"found (v5.10.4+incompatible), but does not contain package github.com/johnkerl/miller/v6/cmd/mlr",
+		WantReading: "the docs install github.com/johnkerl/miller/v6/cmd/mlr, but the module version " +
+			"Go resolves (v5.10.4+incompatible) does not contain it",
+	}, { // Test 2: another signature's line with that wording still reads as its own meaning.
+		Sig: Crash, Line: "module m found (v1), but does not contain package p",
+		WantReading: "the program crashed",
+	}, { // Test 3: a name outside the catalog reads as nothing.
+		Sig: Signature("documented-target-missing"), Line: "x", WantReading: "",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantReading, test.Sig.Reading(test.Line)); diff != "" {
+				t.Errorf("reading mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

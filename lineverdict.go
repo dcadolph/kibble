@@ -376,7 +376,7 @@ func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
 		return lr
 	}
 	lr.Status = StatusFail
-	lr.Detail = fmt.Sprintf("exited %d: %s: %s", o.code, sig.Meaning(), line)
+	lr.Detail = fmt.Sprintf("exited %d: %s: %s", o.code, sig.Reading(line), line)
 	lr.sig, lr.sigLine = sig, line
 	return lr
 }

@@ -7,6 +7,7 @@
 package evidence
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -91,6 +92,20 @@ var meanings = map[Signature]string{
 // name outside the catalog.
 func (s Signature) Meaning() string {
 	return meanings[s]
+}
+
+// Reading returns what the matched line shows in plain words: the
+// signature's meaning, or for a Go module version without the package the
+// line installs, the package and the version, since that message carries no
+// cause to name.
+func (s Signature) Reading(line string) string {
+	if s == UnknownPackage {
+		if m := reModuleLacksPackage.FindStringSubmatch(line); m != nil {
+			return fmt.Sprintf("the docs install %s, but the module version Go resolves (%s) "+
+				"does not contain it", m[2], m[1])
+		}
+	}
+	return s.Meaning()
 }
 
 // Context carries what the document says about the line, which some
@@ -228,22 +243,44 @@ func missingTool(lines []string, _ string, doc Context) (string, bool) {
 	return "", false
 }
 
-// reUnknownCrate matches cargo answering that its registry has no crate by a
-// name, capturing the name.
-var reUnknownCrate = regexp.MustCompile("could not find `([^`]+)` in registry `[^`]+`")
+var (
+	// reUnknownCrate matches cargo answering that its registry has no crate by
+	// a name, capturing the name.
+	reUnknownCrate = regexp.MustCompile("could not find `([^`]+)` in registry `[^`]+`")
+	// reModuleLacksPackage matches the go command resolving a module version
+	// that has no package by the path it was asked for, capturing the version
+	// and the package.
+	reModuleLacksPackage = regexp.MustCompile(`module \S+ found \(([^)]+)\), but does not contain package (\S+)`)
+)
 
 // unknownPackage convicts when a registry has no package by a name the line
 // itself writes, so a dependency the project pulls in out of sight cannot
-// pass for a name the document got wrong.
+// pass for a name the document got wrong. A Go module version without the
+// package the line installs counts the same, whatever made Go resolve that
+// version: miller's v6 install through the proxy resolves to v5, which has no
+// v6 path, and a typo in the path reads the same way.
 func unknownPackage(lines []string, cmd string, _ Context) (string, bool) {
 	words := strings.Fields(cmd)
 	for _, l := range lines {
-		m := reUnknownCrate.FindStringSubmatch(l)
-		if m != nil && slices.Contains(words, m[1]) {
+		if m := reUnknownCrate.FindStringSubmatch(l); m != nil && slices.Contains(words, m[1]) {
+			return l, true
+		}
+		if m := reModuleLacksPackage.FindStringSubmatch(l); m != nil && installsPackage(words, m[2]) {
 			return l, true
 		}
 	}
 	return "", false
+}
+
+// installsPackage reports whether a word of the line, without its @version,
+// is the Go package pkg.
+func installsPackage(words []string, pkg string) bool {
+	for _, w := range words {
+		if path, _, _ := strings.Cut(w, "@"); path == pkg {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -577,6 +614,9 @@ func Subject(sig Signature, line string) string {
 	case UnknownPackage:
 		if m := reUnknownCrate.FindStringSubmatch(line); m != nil {
 			return m[1]
+		}
+		if m := reModuleLacksPackage.FindStringSubmatch(line); m != nil {
+			return m[2]
 		}
 	}
 	return ""
