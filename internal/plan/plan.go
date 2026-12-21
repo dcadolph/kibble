@@ -33,6 +33,10 @@ type Plan struct {
 	// Uv reports that a document calls uv or uvx, so the session installs the
 	// pinned uv before anything runs and those commands count as known.
 	Uv bool `json:"uv,omitempty"`
+	// ShellRC are the quoted lines the documents append to a shell startup
+	// file to set the environment. The session applies them when it reads
+	// PATH after the installs, as a reader's next shell would.
+	ShellRC []string `json:"shellRC,omitempty"`
 	// Env is extra environment exported for the whole session.
 	Env map[string]string `json:"env,omitempty"`
 	// Fixtures are files written into the workdir before any step runs.
@@ -98,6 +102,10 @@ type PlanInstall struct {
 	// because no other documented route puts the tool on PATH. Examples run
 	// against it say so, and count only when the source build itself verified.
 	Source bool `json:"source,omitempty"`
+	// Route is the install route the session took, such as git clone or pip,
+	// in the words a document names it by. A block the document addresses to
+	// readers of another route is not run.
+	Route string `json:"route,omitempty"`
 }
 
 // PlanStep is one documented code block prepared for execution.
@@ -254,6 +262,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 		packages: map[string]bool{},
 		fixed:    map[string]bool{},
 		cfg:      cfg,
+		routes:   sessionRoutes(installs),
 	}
 	for _, b := range binaries {
 		pl.binaries[b] = true
@@ -279,6 +288,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 	}
 	pl.plan.Settings = DocumentedSettingNames(markdown)
 	p.Uv = callsUv(markdown)
+	p.ShellRC = shellRCLines(markdown)
 	pl.findingSubs = maps.Clone(findingSubs)
 	for _, sub := range describedAsLinter(markdown) {
 		pl.findingSubs[sub] = true
@@ -452,6 +462,8 @@ type planner struct {
 	unplanned string
 	// cfg is the repo's .kibble.yml overrides, or nil.
 	cfg *config.ExamplesConfig
+	// routes are the install routes the session took.
+	routes []string
 }
 
 // addBlock processes one shell-looking code block into a plan step. Blocks
@@ -497,6 +509,7 @@ func (pl *planner) addBlock(block docblock.Block) {
 	if scopedTo == "" {
 		scopedTo = platformHeading(block.Heading)
 	}
+	route := otherRoute(block.Intro, block.Heading, pl.routes)
 	project := pl.otherProject(block.Lead)
 	lineIn := docblock.SourceLineIndex(block)
 	cds := docblock.UnpromptedCds(block.Lines)
@@ -555,6 +568,11 @@ func (pl *planner) addBlock(block docblock.Block) {
 		if line.Skip == "" && scopedTo != "" {
 			line.Skip = fmt.Sprintf("documented for %s rather than this container", scopedTo)
 			line.SkipReason = verdict.ReasonOtherPlatform
+		}
+		if line.Skip == "" && route != "" {
+			line.Skip = fmt.Sprintf("documented for readers who installed with %s, "+
+				"and the session installed by %s", route, strings.Join(pl.routes, " and "))
+			line.SkipReason = verdict.ReasonRouteConditional
 		}
 		if line.Skip == "" && (lostHere || pl.lostDir && !pl.restoresDir(flat)) {
 			line.Skip = "follows a skipped cd, so it would run in the wrong directory"
@@ -1062,6 +1080,11 @@ func (p *Plan) Merge(doc string, other *Plan) {
 	p.Binaries = mergeUnique(p.Binaries, other.Binaries)
 	p.Packages = mergeUnique(p.Packages, other.Packages)
 	p.Uv = p.Uv || other.Uv
+	for _, l := range other.ShellRC {
+		if !slices.Contains(p.ShellRC, l) {
+			p.ShellRC = append(p.ShellRC, l)
+		}
+	}
 	p.Settings = mergeUnique(p.Settings, other.Settings)
 	for _, c := range other.NotFoundCodes {
 		if !slices.Contains(p.NotFoundCodes, c) {

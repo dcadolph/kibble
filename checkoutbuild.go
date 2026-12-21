@@ -59,7 +59,10 @@ func goCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 		if !reBinName.MatchString(base) {
 			return kplan.PlanInstall{}, false
 		}
-		return kplan.PlanInstall{Cmd: "go install .", Ecosystem: "go", Binary: base, FromCheckout: true}, true
+		return kplan.PlanInstall{
+			Cmd: "go install .", Ecosystem: "go", Binary: base, FromCheckout: true,
+			Route: kplan.RouteSource,
+		}, true
 	}
 	ents, err := os.ReadDir(filepath.Join(dir, "cmd"))
 	if err != nil {
@@ -75,7 +78,10 @@ func goCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 	if !ok {
 		return kplan.PlanInstall{}, false
 	}
-	return kplan.PlanInstall{Cmd: "go install ./cmd/" + name, Ecosystem: "go", Binary: name, FromCheckout: true}, true
+	return kplan.PlanInstall{
+		Cmd: "go install ./cmd/" + name, Ecosystem: "go", Binary: name, FromCheckout: true,
+		Route: kplan.RouteSource,
+	}, true
 }
 
 // isMainPackage reports whether dir holds a non-test Go file of package main.
@@ -125,7 +131,8 @@ func rustCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 	if _, err := os.Stat(filepath.Join(dir, "Cargo.lock")); err == nil {
 		cmd += " --locked"
 	}
-	return kplan.PlanInstall{Cmd: cmd, Ecosystem: "rust", Binary: name, FromCheckout: true}, true
+	return kplan.PlanInstall{Cmd: cmd, Ecosystem: "rust", Binary: name, FromCheckout: true,
+		Route: kplan.RouteSource}, true
 }
 
 // checkoutVenv is the virtual environment a Python tool built from the
@@ -153,7 +160,8 @@ func pythonCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 	}
 	cmd := "python3 -m venv " + checkoutVenv + " && " + checkoutVenv + "/bin/pip install --quiet . && " +
 		"ln -sf " + checkoutVenv + "/bin/" + name + " /usr/local/bin/" + name
-	return kplan.PlanInstall{Cmd: cmd, Ecosystem: "python", Binary: name, FromCheckout: true}, true
+	return kplan.PlanInstall{Cmd: cmd, Ecosystem: "python", Binary: name, FromCheckout: true,
+		Route: kplan.RouteSource}, true
 }
 
 // pickBinary returns the candidate named for the repository or its package,

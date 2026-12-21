@@ -645,3 +645,23 @@ func TestSessionScriptFresh(t *testing.T) {
 		t.Errorf("script does not parse: %v\n%s", err, out)
 	}
 }
+
+// TestSessionScriptShellRC checks that the documents' startup-file lines are
+// collected in kibble's own file before the session reads PATH from a new
+// shell, which sources that file.
+func TestSessionScriptShellRC(t *testing.T) {
+	t.Parallel()
+	plan := examplePlan()
+	plan.Installs = []kplan.PlanInstall{{Cmd: "git clone https://github.com/acme/tool ~/.tool", Dir: "/work"}}
+	plan.ShellRC = []string{`'export PATH="$HOME/.tool/bin:$PATH"'`}
+	script, _ := sessionScript(plan, 60, 10)
+	collect := strings.Index(script, `echo 'export PATH="$HOME/.tool/bin:$PATH"' >> `+docsRC)
+	read := strings.Index(script, ". "+docsRC)
+	have := strings.Index(script, "KIBBLE-HAVE")
+	if collect < 0 || read < 0 || have < 0 || collect >= read || read >= have {
+		t.Errorf("want collect < read < binary check, got %d, %d, %d:\n%s", collect, read, have, script)
+	}
+	if !strings.Contains(script, "~/.tool") || strings.Contains(script, ">> ~/.bashrc") {
+		t.Errorf("the session's own startup files must stay untouched:\n%s", script)
+	}
+}

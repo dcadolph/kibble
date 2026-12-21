@@ -130,6 +130,9 @@ const (
 	ReasonMissingFixture Reason = "missing-fixture"
 	// ReasonOtherPlatform marks a command scoped to another operating system.
 	ReasonOtherPlatform Reason = "other-platform"
+	// ReasonRouteConditional marks a command the document addresses to readers
+	// who installed the tool by another route than the session took.
+	ReasonRouteConditional Reason = "route-conditional"
 	// ReasonNeedsCredentials marks a command that needs authentication.
 	ReasonNeedsCredentials Reason = "needs-credentials"
 	// ReasonNoDataExpected marks a command whose empty result is normal.

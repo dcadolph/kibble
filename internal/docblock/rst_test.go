@@ -47,7 +47,7 @@ func TestFromRST(t *testing.T) {
 			Lines: []string{"$ python3 -m venv v", "$ v/bin/pip install tool"},
 		}},
 	}, { // Test 3: a literal block with a prompt is a console block.
-		Src: "Install it::\n\n    $ pip install tool\n\nDone.\n",
+		Src:        "Install it::\n\n    $ pip install tool\n\nDone.\n",
 		WantBlocks: []rstBlock{{Lang: "console", Line: 3, Lines: []string{"$ pip install tool"}}},
 	}, { // Test 4: a literal block with no prompt is not read.
 		Src: "The output looks like this::\n\n    Installed tool 1.0\n    done\n",
@@ -56,16 +56,16 @@ func TestFromRST(t *testing.T) {
 	}, { // Test 6: indented prose is not an indented code block.
 		Src: "Term\n    A definition that\n    goes on.\n\n    A block quote.\n",
 	}, { // Test 7: a python code-block keeps its language, as a Markdown fence does.
-		Src: ".. code-block:: python\n\n    import tool\n",
+		Src:        ".. code-block:: python\n\n    import tool\n",
 		WantBlocks: []rstBlock{{Lang: "python", Line: 3, Lines: []string{"import tool"}}},
 	}, { // Test 8: a block at the end of the file with no blank line after it closes.
-		Src: ".. code-block:: console\n\n    $ tool --version",
+		Src:        ".. code-block:: console\n\n    $ tool --version",
 		WantBlocks: []rstBlock{{Lang: "console", Line: 3, Lines: []string{"$ tool --version"}}},
 	}, { // Test 9: a tab's label is kept as the block's intro text.
-		Src: ".. tab:: Linux\n\n    .. code-block:: console\n\n        $ apt install tool\n",
+		Src:        ".. tab:: Linux\n\n    .. code-block:: console\n\n        $ apt install tool\n",
 		WantBlocks: []rstBlock{{Lang: "console", Line: 5, Lines: []string{"$ apt install tool"}}},
 	}, { // Test 10: prose opening with a fence marker stays prose.
-		Src: "```\n\n.. code-block:: console\n\n    $ tool\n",
+		Src:        "```\n\n.. code-block:: console\n\n    $ tool\n",
 		WantBlocks: []rstBlock{{Lang: "console", Line: 5, Lines: []string{"$ tool"}}},
 	}}
 	for testNum, test := range tests {

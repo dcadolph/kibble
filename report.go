@@ -224,6 +224,9 @@ func reportTable(w io.Writer, results []Result) {
 	if len(results) > 0 && !anyTested(results) {
 		_, _ = fmt.Fprintf(w, "%s\n", c.yellow(untestedLine(results)))
 	}
+	for _, line := range routeConditionalLines(results) {
+		_, _ = fmt.Fprintf(w, "%s\n", c.yellow(line))
+	}
 	_, _ = fmt.Fprintf(w, "%s\n", summaryLine(c, pass, fail, gap, other, len(results), total))
 	_, _ = fmt.Fprintf(w, "%s\n", evidenceLine(c, results))
 }
@@ -329,6 +332,58 @@ func untestedLine(results []Result) string {
 		causes = causes[:3]
 	}
 	return "Nothing was tested: " + strings.Join(causes, "; ") + "."
+}
+
+// routeConditionalLines names each document with more lines addressed to
+// readers of another install route than lines that ran. Skipping a block
+// written for another route is right, but a document that tests nothing on
+// the session's route must not pass quietly behind the skips.
+func routeConditionalLines(results []Result) []string {
+	type count struct{ other, ran int }
+	var docs []string
+	counts := map[string]*count{}
+	for _, r := range results {
+		if r.example == nil {
+			continue
+		}
+		for _, s := range r.example.Steps {
+			doc := s.Doc
+			if doc == "" {
+				doc = r.Step.doc
+			}
+			key := r.Step.Repo + "\x00" + doc
+			n := counts[key]
+			if n == nil {
+				n = &count{}
+				counts[key] = n
+				docs = append(docs, key)
+			}
+			for _, l := range s.Lines {
+				switch {
+				case l.Reason == ReasonRouteConditional:
+					n.other++
+				case l.Status != StatusSkipped:
+					n.ran++
+				}
+			}
+		}
+	}
+	var out []string
+	for _, key := range docs {
+		n := counts[key]
+		if n.other <= n.ran {
+			continue
+		}
+		repo, doc, _ := strings.Cut(key, "\x00")
+		if doc == "" {
+			doc = repo
+		}
+		out = append(out, fmt.Sprintf("%s: %d %s for readers of another install route, "+
+			"more than the %d %s, so little of it was tested on the route the session took.",
+			doc, n.other, plural(n.other, "line is", "lines are"),
+			n.ran, plural(n.ran, "line that ran", "lines that ran")))
+	}
+	return out
 }
 
 // blockedLines counts the documented lines of a result that ran without
