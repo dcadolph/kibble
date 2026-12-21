@@ -19,6 +19,14 @@ inputs:
     description: Extra flags passed to kibble, for example -strict.
     required: false
     default: ""
+  fail-on-empty:
+    description: >-
+      Fail the job when kibble finds nothing in the documents it can test
+      (kibble exit code 3). By default that case passes the job with a warning
+      annotation, since a repository with no install steps or examples has
+      nothing broken to report.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -70,6 +78,22 @@ runs:
         if [ "$goos" = windows ]; then bin="$dir/kibble.exe"; fi
         echo "$dir" >> "$GITHUB_PATH"
         "$bin" -version
+    # Exit 3 means nothing was tested. The CLI keeps that code for scripts,
+    # but a CI job only fails on it when the caller asks with fail-on-empty.
+    # Inputs arrive through the environment so the script never interpolates
+    # caller text into shell source.
     - name: Run kibble
       shell: bash
-      run: kibble ${{ inputs.args }} "${{ inputs.repo }}"
+      env:
+        KIBBLE_ARGS: ${{ inputs.args }}
+        KIBBLE_REPO: ${{ inputs.repo }}
+        FAIL_ON_EMPTY: ${{ inputs.fail-on-empty }}
+      run: |
+        read -r -a args <<< "$KIBBLE_ARGS"
+        code=0
+        kibble "${args[@]}" "$KIBBLE_REPO" || code=$?
+        if [ "$code" -eq 3 ] && [ "$FAIL_ON_EMPTY" != "true" ]; then
+          echo "::warning title=kibble found nothing to test::No install step or example in the documents reached a verdict. Set fail-on-empty: true to fail the job in this case."
+          exit 0
+        fi
+        exit "$code"
