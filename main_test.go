@@ -416,21 +416,21 @@ func TestSessionInstallsClone(t *testing.T) {
 	}{{ // Test 0: The fzf README: a self clone and nothing kibble runs.
 		Steps: []InstallStep{{Repo: "fzf", Kind: "brew", Module: "fzf"}, fzf},
 		WantInstalls: []kplan.PlanInstall{{
-			Cmd: "git clone --depth 1 " + fzfURL + " ~/.fzf\n~/.fzf/install", Dir: "/work",
+			Cmd: "git clone --depth 1 " + fzfURL + " ~/.fzf\n~/.fzf/install", Dir: "/work", Route: kplan.RouteClone,
 		}},
 	}, { // Test 1: An SSH clone is rewritten as the standalone step rewrites it.
 		Steps:        []InstallStep{ssh},
-		WantInstalls: []kplan.PlanInstall{{Cmd: "git clone https://github.com/o/tool.git", Dir: "/work"}},
+		WantInstalls: []kplan.PlanInstall{{Cmd: "git clone https://github.com/o/tool.git", Dir: "/work", Route: kplan.RouteClone}},
 	}, { // Test 2: A Go install is cheaper and already handled, so it wins.
 		Steps:        []InstallStep{fzf, goFzf},
-		WantInstalls: []kplan.PlanInstall{{Cmd: "go install " + goFzf.Module, Ecosystem: "go"}},
+		WantInstalls: []kplan.PlanInstall{{Cmd: "go install " + goFzf.Module, Ecosystem: "go", Route: kplan.RouteGoInstall}},
 	}, { // Test 3: Cloning another repository installs nothing the examples call.
 		Steps: []InstallStep{tpm},
 	}, { // Test 4: Two self clones are two routes to one tool, so the first is used.
 		Steps: []InstallStep{cargo, clone("tool", "https://github.com/o/tool.git", "git clone x")},
 		WantInstalls: []kplan.PlanInstall{{
 			Cmd: "git clone https://github.com/o/tool\ncd tool && cargo build", Ecosystem: "rust",
-			Dir: "/work",
+			Dir: "/work", Route: kplan.RouteClone,
 		}},
 	}, { // Test 5: A clone step without a recipe has nothing to run.
 		Steps: []InstallStep{clone("tool", "https://github.com/o/tool.git")},
@@ -463,7 +463,7 @@ func TestSessionInstallsRelease(t *testing.T) {
 	arm64 := kplan.PlanInstall{
 		Cmd: "wget " + base + "tool_1.2.3_linux_arm64.tar.gz\ntar zxvf tool_1.2.3_linux_arm64.tar.gz\n" +
 			"cp -a tool_1.2.3_linux_arm64/tool /usr/bin/tool",
-		Dir: "/work", Binary: "tool", Release: base + "tool_1.2.3_linux_arm64.tar.gz",
+		Dir: "/work", Binary: "tool", Release: base + "tool_1.2.3_linux_arm64.tar.gz", Route: kplan.RouteRelease,
 	}
 	tests := []struct {
 		In           string
@@ -480,13 +480,13 @@ func TestSessionInstallsRelease(t *testing.T) {
 		In:   "```sh\ngo install github.com/acme/tool@latest\n```\n\n" + tabs,
 		Arch: "arm64",
 		WantInstalls: []kplan.PlanInstall{{
-			Cmd: "go install github.com/acme/tool@latest", Ecosystem: "go", Binary: "tool",
+			Cmd: "go install github.com/acme/tool@latest", Ecosystem: "go", Binary: "tool", Route: kplan.RouteGoInstall,
 		}},
 	}, { // Test 4: A self clone recipe is documented as well, and stays ahead of a release.
 		In:   "```sh\ngit clone https://github.com/acme/tool\ncd tool && make install\n```\n\n" + tabs,
 		Arch: "arm64",
 		WantInstalls: []kplan.PlanInstall{{
-			Cmd: "git clone https://github.com/acme/tool\ncd tool && make install", Dir: "/work",
+			Cmd: "git clone https://github.com/acme/tool\ncd tool && make install", Dir: "/work", Route: kplan.RouteClone,
 		}},
 	}}
 	for testNum, test := range tests {

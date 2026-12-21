@@ -65,20 +65,25 @@ type pkgKind struct {
 	// empty one means the package owns no binary. Without one, whatever the
 	// bin diff finds is taken as the package's.
 	OwnedBins string
+	// Route is the install route the manager is, in a document's words.
+	Route string
 }
 
 // pkgKinds are the package managers kibble installs from, keyed by step kind.
 // Each runs the documented command verbatim in the image for its ecosystem.
 var pkgKinds = map[string]pkgKind{
 	"cargo-install": {
+		Route:     kplan.RouteCargo,
 		Ecosystem: "rust",
 		BinDir:    `"${CARGO_HOME:-$HOME/.cargo}/bin"`,
 	},
 	"npm-install": {
+		Route:     kplan.RouteNpm,
 		Ecosystem: "node",
 		BinDir:    `"$(npm prefix -g)/bin"`,
 	},
 	"pip-install": {
+		Route:     kplan.RoutePip,
 		Ecosystem: "python",
 		BinDir:    `"/usr/local/bin"`,
 		OwnedBins: `if info=$(pip show -f '%s' 2>/dev/null); then
@@ -89,11 +94,13 @@ var pkgKinds = map[string]pkgKind{
 fi`,
 	},
 	"pipx-install": {
+		Route:     kplan.RoutePipx,
 		Ecosystem: "python",
 		BinDir:    `"$HOME/.local/bin"`,
 		Bootstrap: "pip install --quiet --root-user-action=ignore pipx",
 	},
 	"uv-install": {
+		Route:     kplan.RouteUv,
 		Ecosystem: "python",
 		BinDir:    `"$HOME/.local/bin"`,
 		Bootstrap: uvInstall,

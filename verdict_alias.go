@@ -41,6 +41,7 @@ const (
 	ReasonNoOutputNonzero    = verdict.ReasonNoOutputNonzero
 	ReasonNotExecuted        = verdict.ReasonNotExecuted
 	ReasonOtherPlatform      = verdict.ReasonOtherPlatform
+	ReasonRouteConditional   = verdict.ReasonRouteConditional
 	ReasonPlaceholder        = verdict.ReasonPlaceholder
 	ReasonUnparseable        = verdict.ReasonUnparseable
 	ReasonUnreachable        = verdict.ReasonUnreachable

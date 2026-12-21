@@ -486,7 +486,8 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 			}
 			continue
 		case s.Kind == "go-install":
-			in = kplan.PlanInstall{Cmd: "go install " + s.Module, Ecosystem: "go", Binary: s.Binary}
+			in = kplan.PlanInstall{Cmd: "go install " + s.Module, Ecosystem: "go", Binary: s.Binary,
+				Route: kplan.RouteGoInstall}
 		case pkgKinds[s.Kind].Ecosystem != "":
 			// A package whose manifest declares no binary puts no tool on PATH,
 			// so its install is verified as a step and opens no session.
@@ -506,7 +507,7 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 			pk := pkgKinds[s.Kind]
 			in = kplan.PlanInstall{
 				Cmd: shellCommand(s.Raw), Ecosystem: pk.Ecosystem,
-				Binary: s.Binary, Bootstrap: pk.Bootstrap,
+				Binary: s.Binary, Bootstrap: pk.Bootstrap, Route: pk.Route,
 			}
 		default:
 			continue
@@ -535,7 +536,10 @@ func sessionInstalls(dir string, steps []InstallStep) ([]string, []kplan.PlanIns
 // archive unpacks beside the repository rather than inside the copy the
 // examples run in.
 func releaseInstall(s InstallStep) *kplan.PlanInstall {
-	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Dir: "/work", Release: s.Module, Emulated: s.emulate}
+	in := &kplan.PlanInstall{
+		Cmd: strings.Join(s.Block, "\n"), Dir: "/work", Release: s.Module, Emulated: s.emulate,
+		Route: kplan.RouteRelease,
+	}
 	if kplan.IsSimpleWord(s.Repo) {
 		in.Binary = s.Repo
 	}
@@ -547,7 +551,9 @@ func releaseInstall(s InstallStep) *kplan.PlanInstall {
 // the standalone step does, so the build sees the committed tree and can reach
 // its submodules.
 func sourceInstall(s InstallStep) *kplan.PlanInstall {
-	in := &kplan.PlanInstall{Cmd: strings.Join(s.Block, "\n"), Source: true}
+	in := &kplan.PlanInstall{
+		Cmd: strings.Join(s.Block, "\n"), Source: true, Route: kplan.RouteSource,
+	}
 	if kplan.IsSimpleWord(s.Repo) {
 		in.Binary = s.Repo
 	}
@@ -576,7 +582,7 @@ func cloneInstall(s InstallStep, dir string) *kplan.PlanInstall {
 	for _, l := range s.Block {
 		recipe = append(recipe, rewriteSSH(l))
 	}
-	in := &kplan.PlanInstall{Cmd: strings.Join(recipe, "\n"), Dir: "/work"}
+	in := &kplan.PlanInstall{Cmd: strings.Join(recipe, "\n"), Dir: "/work", Route: kplan.RouteClone}
 	if tc, ok := detectToolchain(s.Block, dir); ok {
 		in.Ecosystem = tc.Name
 	}

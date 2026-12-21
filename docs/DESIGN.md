@@ -500,7 +500,19 @@ are using BSD sed, the default on macOS, use the following", is skipped rather t
 on Linux and blamed. So is a block the paragraph above sends to another repository,
 as trivy's compliance guide does with `make command-id` "on [trivy-checks
 project](...)": it reads `SKIP` naming that repository, since trivy's own Makefile has no
-such target and never claimed one. A failing line whose error names a file the command itself asked
+such target and never claimed one. A block written for readers who installed by another
+route reads `SKIP` with the reason `route-conditional`, naming the route the document gave
+and the route the session took. pyenv's README says "If you've installed Pyenv with
+Pyenv-installer, you likely have the Pyenv-Update plugin" above `pyenv update`, and a
+session that cloned pyenv has no such plugin, so the line said the subcommand was unknown
+when the document was right. The condition is read from the sentence or paragraph right
+above the block, or else its heading, and the nearer one wins: pyenv's heading "Upgrading
+with Installer or Git checkout" names the session's route, but the sentence names only the
+installer. Only explicit route words count, the install kinds kibble extracts plus brew,
+apt, and an installer script, and an instruction such as "Install with pip" is for every
+reader, not a condition. The sentence covers only the block it introduces. So that a
+document cannot pass by addressing everything to another route, the summary names any
+document with more such lines than lines that ran. A failing line whose error names a file the command itself asked
 for reads as a gap, the document assuming a file the reader brings, never as the tool
 breaking. And a pipeline whose search fed it nothing in the fresh session settles
 nothing about the document, because the same recipe on a reader's tree finds its
@@ -627,6 +639,15 @@ it as a code block that reStructuredText never meant. Lines keep their numbers, 
 result points at the line a reader sees, except after a block with no blank line below it,
 where the inserted closing fence moves the rest of the page down one line. pipx's docs are 39 reStructuredText pages: before
 the change five example lines ran, all from its one Markdown page, and after it 103 did.
+
+After the installs, the session reads PATH from a new interactive shell, so an installer
+that adds its directory from `~/.bashrc` is seen. The lines the documents tell the reader
+to append to a startup file with `echo '...' >> ~/.bashrc` (or `.profile`, `.zshrc`, and
+the like) are applied in that shell too, when they export a variable or run `eval`.
+pyenv installs into `~/.pyenv` and puts it on PATH only that way, so before this rule its
+examples never ran. kibble collects those lines in a file of its own rather than the
+session's startup files, so a document that reads or edits `~/.bashrc` finds it as it
+would have. Only PATH is taken from that shell.
 
 Each document after the first gets its own shell and a new repository, and it also gets
 the tool the install produced. A document can replace the tool under test: lla's

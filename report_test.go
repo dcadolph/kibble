@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 // TestVerdictLine checks the headline a run claims. A run that failed nothing
@@ -415,5 +416,42 @@ func TestReportNameSource(t *testing.T) {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("table missing %q:\n%s", want, buf.String())
 		}
+	}
+}
+
+// TestRouteConditionalLines checks that a document with more lines for
+// another install route than lines that ran is named, and one where the
+// session's route was tested is not.
+func TestRouteConditionalLines(t *testing.T) {
+	t.Parallel()
+	other := lineResult{Cmd: "tool update", Status: StatusSkipped, Reason: ReasonRouteConditional}
+	ran := lineResult{Cmd: "tool --version", Status: StatusVerified}
+	skipped := lineResult{Cmd: "tool serve", Status: StatusSkipped, Reason: ReasonLongRunning}
+	tests := []struct {
+		Steps     []exampleStep
+		WantLines []string
+	}{{ // Test 0: two lines for another route outnumber the one that ran.
+		Steps: []exampleStep{{Doc: "README.md", Lines: []lineResult{other, other, ran, skipped}}},
+		WantLines: []string{"README.md: 2 lines are for readers of another install route, more than the " +
+			"1 line that ran, so little of it was tested on the route the session took."},
+	}, { // Test 1: as many lines ran as were for another route, so nothing is said.
+		Steps: []exampleStep{{Doc: "README.md", Lines: []lineResult{other, ran}}},
+	}, { // Test 2: each document is counted on its own.
+		Steps: []exampleStep{
+			{Doc: "README.md", Lines: []lineResult{ran, ran}},
+			{Doc: "docs/upgrade.md", Lines: []lineResult{other}},
+		},
+		WantLines: []string{"docs/upgrade.md: 1 line is for readers of another install route, more than the " +
+			"0 lines that ran, so little of it was tested on the route the session took."},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			r := Result{Step: InstallStep{Repo: "tool", Kind: "example"}, example: &exampleRun{Steps: test.Steps}}
+			got := routeConditionalLines([]Result{r})
+			if diff := cmp.Diff(test.WantLines, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("lines mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
