@@ -23,7 +23,7 @@ const jqRecipe = "git submodule update --init\nautoreconf -i\n./configure --with
 // session's install only when no other documented route puts the tool on PATH.
 func TestSessionInstallsSource(t *testing.T) {
 	t.Parallel()
-	source := kplan.PlanInstall{Cmd: jqRecipe, Binary: "jq", Source: true}
+	source := kplan.PlanInstall{Cmd: jqRecipe, Binary: "jq", Source: true, Route: kplan.RouteSource}
 	tests := []struct {
 		In           string
 		WantInstalls []kplan.PlanInstall
@@ -32,12 +32,12 @@ func TestSessionInstallsSource(t *testing.T) {
 	}, { // Test 1: a Go install is documented too, and it keeps the session.
 		In: "```sh\ngo install github.com/acme/jq@latest\n```\n\n" + jqReadme,
 		WantInstalls: []kplan.PlanInstall{{
-			Cmd: "go install github.com/acme/jq@latest", Ecosystem: "go", Binary: "jq",
+			Cmd: "go install github.com/acme/jq@latest", Ecosystem: "go", Binary: "jq", Route: kplan.RouteGoInstall,
 		}},
 	}, { // Test 2: a self clone recipe is documented as well, and stays ahead of a source build.
 		In: "```sh\ngit clone https://github.com/acme/jq\ncd jq && make install\n```\n\n" + jqReadme,
 		WantInstalls: []kplan.PlanInstall{{
-			Cmd: "git clone https://github.com/acme/jq\ncd jq && make install", Dir: "/work",
+			Cmd: "git clone https://github.com/acme/jq\ncd jq && make install", Dir: "/work", Route: kplan.RouteClone,
 		}},
 	}, { // Test 3: a recipe holding a placeholder is not run, so it is not the install.
 		In: "```console\n./configure --prefix=<your-prefix>\nmake install\n```\n",

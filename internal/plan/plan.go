@@ -102,6 +102,10 @@ type PlanInstall struct {
 	// because no other documented route puts the tool on PATH. Examples run
 	// against it say so, and count only when the source build itself verified.
 	Source bool `json:"source,omitempty"`
+	// Route is the install route the session took, such as git clone or pip,
+	// in the words a document names it by. A block the document addresses to
+	// readers of another route is not run.
+	Route string `json:"route,omitempty"`
 }
 
 // PlanStep is one documented code block prepared for execution.
@@ -258,6 +262,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 		packages: map[string]bool{},
 		fixed:    map[string]bool{},
 		cfg:      cfg,
+		routes:   sessionRoutes(installs),
 	}
 	for _, b := range binaries {
 		pl.binaries[b] = true
@@ -457,6 +462,8 @@ type planner struct {
 	unplanned string
 	// cfg is the repo's .kibble.yml overrides, or nil.
 	cfg *config.ExamplesConfig
+	// routes are the install routes the session took.
+	routes []string
 }
 
 // addBlock processes one shell-looking code block into a plan step. Blocks
@@ -502,6 +509,7 @@ func (pl *planner) addBlock(block docblock.Block) {
 	if scopedTo == "" {
 		scopedTo = platformHeading(block.Heading)
 	}
+	route := otherRoute(block.Intro, block.Heading, pl.routes)
 	project := pl.otherProject(block.Lead)
 	lineIn := docblock.SourceLineIndex(block)
 	cds := docblock.UnpromptedCds(block.Lines)
@@ -560,6 +568,11 @@ func (pl *planner) addBlock(block docblock.Block) {
 		if line.Skip == "" && scopedTo != "" {
 			line.Skip = fmt.Sprintf("documented for %s rather than this container", scopedTo)
 			line.SkipReason = verdict.ReasonOtherPlatform
+		}
+		if line.Skip == "" && route != "" {
+			line.Skip = fmt.Sprintf("documented for readers who installed with %s, "+
+				"and the session installed by %s", route, strings.Join(pl.routes, " and "))
+			line.SkipReason = verdict.ReasonRouteConditional
 		}
 		if line.Skip == "" && (lostHere || pl.lostDir && !pl.restoresDir(flat)) {
 			line.Skip = "follows a skipped cd, so it would run in the wrong directory"
