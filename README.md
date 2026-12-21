@@ -386,8 +386,10 @@ cannot tell which. If the container lacks a program, the verdict is `SKIP`. An o
 written as a stand-in name, such as `my-project` or `repo1`, is a placeholder the reader
 fills in, so that line is a `SKIP`. Documents under directories named for an older
 version are not replayed, so a project's current docs are tested and its archived ones
-are not. Each document after the first starts from the tree and the tool the install
-left. What a document writes in the home directory still carries over to the next.
+are not. A reStructuredText document, a `README.rst` or a page in a `docs/` tree, is read
+by the same rules: a `code-block` in a shell language runs like a fenced block, and a
+literal block after `::` runs when its first line is a `$` prompt. Each document after the
+first starts from the tree and the tool the install left. What a document writes in the home directory still carries over to the next.
 
 Every verdict also carries a coarse `bucket` (`works`, `unverified`, `broken`,
 `doc-drift`, `not-attempted`, `inconclusive`) so a consumer can condense the fine
