@@ -11,8 +11,9 @@ inputs:
   version:
     description: >-
       kibble release to run, as a full version tag. Defaults to the ref this
-      action was pinned at, so pinning the action to a release tag runs that
-      release. A ref that is not a release resolves to the latest release.
+      action was pinned at, so pinning the action to a release tag, or to the
+      commit a release tag names, runs that release. A pinned commit no release
+      tag names fails the run. A branch resolves to the latest release.
     required: false
     default: ""
   args:
@@ -41,7 +42,21 @@ runs:
       run: |
         set -euo pipefail
         version="${REQUESTED:-$ACTION_REF}"
-        if ! printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+        # Lock tools pin an action to the commit of a release tag. That pin
+        # has to choose the binary too, so a commit resolves to the release
+        # tag on it, and a commit no release tag names stops the run rather
+        # than quietly running a newer kibble than the one pinned.
+        if grep -Eq '^[0-9a-f]{40}$' <<<"$version"; then
+          sha="$version"
+          version=$(git ls-remote --tags https://github.com/dcadolph/kibble.git 'v*' \
+            | awk -v s="$sha" '$1 == s { t = $2; sub("^refs/tags/", "", t); sub("\\^\\{\\}$", "", t); print t }' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+          if [ -z "$version" ]; then
+            echo "::error::dcadolph/kibble is pinned to commit $sha, which no release tag names. Pin the commit of a release tag, or set the version input." >&2
+            exit 1
+          fi
+        fi
+        if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$version"; then
           version=$(curl -fsSL https://api.github.com/repos/dcadolph/kibble/releases/latest \
             | grep -o '"tag_name": *"[^"]*"' | head -n1 | sed 's/.*"\(v[^"]*\)"$/\1/')
         fi

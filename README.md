@@ -218,6 +218,9 @@ table. kibble runs on its own README this way on every commit.
 Pin an exact release tag so a run stays reproducible a year from now: the action
 downloads the released binary for that version and verifies its checksum before running
 it, so a CI log can always say which kibble produced its verdict.
+Pinning by commit works too, the way lock tools such as `gh actions-lock` pin actions: a
+commit resolves to the release tag on it, and a commit no release tag names fails the
+run, so the pin always chooses the binary that runs.
 
 The exit code tells a script what happened:
 
