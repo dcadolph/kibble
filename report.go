@@ -179,10 +179,16 @@ func reportTable(w io.Writer, results []Result) {
 	// affected deserves the list rather than a summary.
 	shared := sharedCauseCounts(results)
 	printed := map[string]bool{}
+	nameFrom := map[string]string{}
+	for _, r := range results {
+		if r.Step.nameFrom != "" && nameFrom[r.Step.Repo] == "" {
+			nameFrom[r.Step.Repo] = r.Step.nameFrom
+		}
+	}
 	for _, r := range results {
 		if r.Step.Repo != repo {
 			repo = r.Step.Repo
-			_, _ = fmt.Fprintf(w, "\n%s\n", c.bold(repo))
+			_, _ = fmt.Fprintf(w, "\n%s%s\n", c.bold(repo), c.dim(nameLine(nameFrom[repo])))
 		}
 		key := sharedCauseKey(r)
 		if n := shared[key]; n > 1 {
@@ -226,6 +232,16 @@ func reportTable(w io.Writer, results []Result) {
 	}
 	_, _ = fmt.Fprintf(w, "%s\n", summaryLine(c, pass, fail, gap, other, len(results), total))
 	_, _ = fmt.Fprintf(w, "%s\n", evidenceLine(c, results))
+}
+
+// nameLine says where a repository's name came from, so a run that named a
+// tool after the directory holding it rather than the tool is easy to spot.
+// It is empty when the source is unknown.
+func nameLine(from string) string {
+	if from == "" {
+		return ""
+	}
+	return "  name from " + from
 }
 
 // evidenceLine names what the verdicts above were established against. Read

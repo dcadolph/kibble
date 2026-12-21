@@ -235,8 +235,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 	// A release asset is picked for the platform the container runs, which is
 	// the daemon's, not the one kibble was built for.
 	arch := sandbox.HostPlatform(context.Background()).Arch
+	nameFrom := map[string]string{}
 	for _, p := range paths {
-		repo := repoName(p)
+		origin := originRepo(p)
+		repo, from := toolName(p, origin)
+		nameFrom[repo] = from
 		md, name, err := readREADME(p)
 		if err != nil {
 			problems = append(problems, Result{
@@ -247,7 +250,7 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 			continue
 		}
 		owned := ownedNames(p, repo)
-		ex := extractorFor(owned, releaseContext{Origin: originRepo(p), Arch: arch})
+		ex := extractorFor(owned, releaseContext{Origin: origin, Arch: arch})
 		steps := ex.Extract(repo, md)
 		// Install instructions outlive the README they started in: a docs tree
 		// and an INSTALL file are where they go once the front page fills up,
@@ -396,6 +399,12 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 				plan: merged, dir: p, readme: name,
 			})
 		}
+	}
+	for i := range out {
+		out[i].nameFrom = nameFrom[out[i].Repo]
+	}
+	for i := range problems {
+		problems[i].Step.nameFrom = nameFrom[problems[i].Step.Repo]
 	}
 	return out, plans, problems
 }
@@ -921,6 +930,21 @@ func anyFail(results []Result, strict bool) bool {
 		}
 	}
 	return false
+}
+
+// toolName is the name a report calls the tool a checkout holds, and where
+// that name came from. A checkout whose origin is a GitHub repository is named
+// for that repository wherever it sits: a workflow that checks pipx out into
+// its own workspace root puts it in a directory named for the workflow's
+// repository, and the run called pipx by that name. A fork's clone is named
+// for the fork, which is the reader's own repository. Anything else keeps its
+// directory's name. origin is the checkout's GitHub repository as owner/name,
+// or empty.
+func toolName(path, origin string) (name, from string) {
+	if origin != "" {
+		return origin[strings.LastIndex(origin, "/")+1:], "origin github.com/" + origin
+	}
+	return repoName(path), "directory"
 }
 
 // repoName is the name a report calls a repository. A relative path such as

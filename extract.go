@@ -45,6 +45,9 @@ type InstallStep struct {
 	plan *kplan.Plan
 	// dir is the local repo path an example step streams into its session.
 	dir string
+	// nameFrom says where the repository's name came from, so a report can
+	// show it: "origin github.com/owner/name" or "directory".
+	nameFrom string
 	// readme is the README file name the step was extracted from, so an
 	// annotation points at the file the repository actually has.
 	readme string
