@@ -55,6 +55,10 @@ const binaryRestore = `for __kp in "${__kbin[@]}"; do
 done
 `
 
+// docsRC is the file the session collects the documents' startup-file lines
+// in.
+const docsRC = "/tmp/kibble-docs-rc"
+
 // treeStash is where the session keeps the working tree as the install and
 // the fixtures left it.
 const treeStash = "/tmp/kibble-tree.tar"
@@ -197,6 +201,9 @@ printf '\nKIBBLE-PKGS CODE=%%d\n' "$?"
 printf '\nKIBBLE-BUILD CODE=%%d\n' "$code"
 if [ "$code" -ne 0 ]; then printf '%%s\n' "$out" | tail -n 12; printf '\nKIBBLE-ABORT\n'; exit 0; fi
 `, installSecs, shellSafe(cmd))
+	}
+	for _, l := range plan.ShellRC {
+		fmt.Fprintf(&b, "echo %s >> %s\n", l, docsRC)
 	}
 	if len(plan.Installs) > 0 {
 		b.WriteString(newShellPath)
@@ -452,11 +459,16 @@ func sortedKeys(m map[string]string) []string {
 // once the installs are done, which is what a reader gets on opening a terminal
 // afterward. An installer that adds its directory to PATH from ~/.bashrc, as
 // fzf's does, is otherwise invisible to the session, and its examples could
-// not run. The new shell inherits the session's PATH, so in an image whose rc
-// files nobody edited the result is unchanged. Any entry it dropped is put
-// back at the end, and an rc file that blocks is cut off by the timeout. Only
-// PATH is taken: functions and aliases an rc file defines stay out.
-const newShellPath = `if p=$(timeout 10 bash -ic 'printf "%s" "$PATH"' 2>/dev/null </dev/null) &&
+// not run. The lines the documents tell the reader to add to a startup file,
+// as pyenv's README does for its own directory, are applied in that shell too,
+// from a file of kibble's, so the session's real startup files stay as the
+// documents find them. The new shell inherits the session's PATH, so in an
+// image whose rc files nobody edited the result is unchanged. Any entry it
+// dropped is put back at the end, and an rc file that blocks is cut off by the
+// timeout. Only PATH is taken: functions and aliases an rc file defines stay
+// out.
+const newShellPath = `if p=$(timeout 10 bash -ic '[ -f ` + docsRC + ` ] && . ` + docsRC + ` >/dev/null 2>&1
+printf "%s" "$PATH"' 2>/dev/null </dev/null) &&
   [ -n "$p" ]; then
   IFS=: read -ra cur <<<"$PATH"
   for d in "${cur[@]}"; do case ":$p:" in *":$d:"*) ;; *) p="$p:$d" ;; esac; done

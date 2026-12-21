@@ -576,6 +576,15 @@ add one and `skipDocs` to drop one. Code inside a MkDocs admonition body, `!!!` 
 is read as markdown, so a fenced example in one runs at its real source line and the prose
 around it yields nothing.
 
+After the installs, the session reads PATH from a new interactive shell, so an installer
+that adds its directory from `~/.bashrc` is seen. The lines the documents tell the reader
+to append to a startup file with `echo '...' >> ~/.bashrc` (or `.profile`, `.zshrc`, and
+the like) are applied in that shell too, when they export a variable or run `eval`.
+pyenv installs into `~/.pyenv` and puts it on PATH only that way, so before this rule its
+examples never ran. kibble collects those lines in a file of its own rather than the
+session's startup files, so a document that reads or edits `~/.bashrc` finds it as it
+would have. Only PATH is taken from that shell.
+
 Each document after the first gets its own shell and a new repository, and it also gets
 the tool the install produced. A document can replace the tool under test: lla's
 getting-started page runs `lla upgrade --version v0.5.1`, and every document after it
