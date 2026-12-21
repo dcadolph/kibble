@@ -132,6 +132,13 @@ the lines that ran and never makes a run tested. Before
 this rule only an all-skip run exited 3, and a repository whose rows were a formula lookup
 and skipped examples exited 0 having tested nothing.
 
+The GitHub Action reads exit 3 differently from a script. A library whose README holds no
+install steps or examples kibble can run has nothing broken to report, and failing its CI
+for that would fail most libraries for having nothing kibble can test. So the action turns
+exit 3 into a warning annotation and a passing job, and the input `fail-on-empty: true`
+restores the failure. The CLI keeps exit 3, so a script still tells nothing tested apart
+from a pass. Every other exit code passes through the action unchanged.
+
 A package install runs the documented line verbatim, so what kibble verifies is the
 command a reader would actually type, flags and all. The bin directory is compared before
 and after, so the binary is found even when the package does not name it: a `cargo

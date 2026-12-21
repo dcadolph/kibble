@@ -206,7 +206,8 @@ jobs:
       - uses: dcadolph/kibble@v1.7.0
         with:
           repo: .
-          # args: -strict   # fail on timeouts, smoke failures, drift, and gaps too
+          # args: -strict        # fail on timeouts, smoke failures, drift, and gaps too
+          # fail-on-empty: true  # fail when the documents hold nothing kibble can test
 ```
 
 The runner already has Docker. A failed install or example is annotated on the exact
@@ -229,8 +230,9 @@ The exit code tells a script what happened:
   timeout, and a skip all leave the documents unchecked, and so does a line that only sets
   up the session: a `cd`, an `export`, a `mkdir`, or a file the documents show being
   written. Such a line is marked `setup` in the JSON. The summary names up to three of
-  those causes. The action fails on purpose, since a check that tested nothing must not
-  pass.
+  those causes. The action passes the job with a warning annotation in this case, since
+  a repository with no install steps or examples has nothing broken to report. Set
+  `fail-on-empty: true` to fail the job instead.
 - `130` means the run was interrupted.
 
 ## Flags
