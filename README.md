@@ -304,7 +304,12 @@ verdict claims the documented step works:
   against the release archive a documented download put in place, because no package,
   `go install`, or clone install did. The detail names the asset, which is the one built
   for the container's platform. A release block for another platform, or one whose URL
-  holds a variable the block never sets, is never the session's install. Only when no
+  holds a variable the block never sets, is never the session's install. The one
+  exception is an asset built only for amd64 on an arm64 machine, such as shellcheck's
+  only Linux tarball on an Apple silicon Mac: it runs under emulation, and every result
+  from that run says "emulated amd64". A timeout there reads `BLOCKED` with the reason
+  `emulated`, since the emulation can be what ran out of time. A hosted runner is amd64
+  and runs the asset natively. Only when no
   release download runs does kibble build from the checkout.
 - `BLOCKED` with the reason `inherited-state` means a line that would have been a plain
   `FAIL` ran in a directory an earlier section entered with `cd`, `pushd`, or `popd`.

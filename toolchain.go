@@ -35,6 +35,19 @@ var toolchains = map[string]toolchain{
 // a configure-and-make README assumes its reader has.
 const sourceBuildImage = "buildpack-deps:stable"
 
+// emulatedImage is the linux/amd64 build of sourceBuildImage, named by its
+// digest. A release asset built only for amd64 runs in it under emulation on
+// a machine of another architecture. The digest, never the tag, is what gets
+// pulled, so the native image the tag names stays the one every other step
+// runs in.
+const emulatedImage = "buildpack-deps@sha256:12b4d0a69e0002629fb1cafcbee44d46724901150c1c48730c80a7c3fc301032"
+
+// emulatedPlatform is the platform an emulated run asks Docker for.
+const emulatedPlatform = "linux/amd64"
+
+// emulatedNote labels every result reached under emulation.
+const emulatedNote = "emulated amd64"
+
 // pkgKind describes how one package manager installs a documented tool and
 // where the binaries it produces land.
 type pkgKind struct {

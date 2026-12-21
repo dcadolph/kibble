@@ -65,6 +65,9 @@ type InstallStep struct {
 	skipNote string
 	// skipReason is the machine-readable reason that goes with skipNote.
 	skipReason Reason
+	// emulate marks a release asset built only for amd64 that runs under
+	// emulation, because the container's architecture is another.
+	emulate bool
 }
 
 // Extractor finds install steps in README markdown.
@@ -965,6 +968,14 @@ func releaseStep(repo string, block docblock.Block, rc releaseContext) (InstallS
 	step.skipNote = fmt.Sprintf("release asset %s is built for %s and the container runs %s, "+
 		"and this block lists no %s variant to run instead",
 		dl.Asset, platformName(goos, arch), want, want)
+	// An asset built only for amd64 runs under emulation on an arm64
+	// machine, as shellcheck's only Linux asset does on an Apple silicon Mac.
+	// A hosted runner is amd64 and runs it natively. The skip stays on
+	// the step for nativeReleaseWins, which restores it when the documents
+	// also offer an asset the machine runs natively.
+	if rc.Arch == "arm64" && runsOn(goos, arch, "amd64") {
+		step.Run, step.emulate = true, true
+	}
 	return step, true
 }
 

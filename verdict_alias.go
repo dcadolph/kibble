@@ -27,6 +27,7 @@ const (
 	ReasonDependsOnSkipped   = verdict.ReasonDependsOnSkipped
 	ReasonDependsOnUnrun     = verdict.ReasonDependsOnUnrun
 	ReasonUnrenderedInclude  = verdict.ReasonUnrenderedInclude
+	ReasonEmulated           = verdict.ReasonEmulated
 	ReasonEnvironmentChanged = verdict.ReasonEnvironmentChanged
 	ReasonInheritedState     = verdict.ReasonInheritedState
 	ReasonInteractive        = verdict.ReasonInteractive

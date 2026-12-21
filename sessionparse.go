@@ -246,6 +246,9 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 		return res
 	}
 	run, worst, detail := buildOutcomes(plan, outcomes, wrapped, done, end.expired, have, lineBudget)
+	if emulated(plan) && emulatedTimeouts(run) {
+		worst, detail = summarize(run)
+	}
 	res.example = run
 	res.Status = worst
 	res.Detail = detail
@@ -288,6 +291,9 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 	}
 	if asset != "" && res.Status != StatusError {
 		res.Detail = strings.TrimSuffix(releaseNote(asset)+"; "+res.Detail, "; ")
+	}
+	if emulated(plan) && res.Status != StatusError {
+		res.Detail = strings.TrimSuffix(emulatedNote+"; "+res.Detail, "; ")
 	}
 	return res
 }

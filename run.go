@@ -167,7 +167,11 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 	if blocked != "" {
 		return Result{Step: step, Status: StatusBlocked, Reason: ReasonMissingDependency, Detail: blocked}
 	}
-	warnArch(ctx, image)
+	// An emulated run asked for its platform, so it is not the mismatch the
+	// warning is about.
+	if !step.emulate {
+		warnArch(ctx, image)
+	}
 	start := time.Now()
 	name := sandbox.Name()
 	// The official Go images pin GOTOOLCHAIN=local, so a module asking for a
@@ -176,6 +180,9 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 	head := []string{"run", "--rm", "--name", name}
 	if step.Kind == "source-build" {
 		head = append(head, "-i")
+	}
+	if step.emulate {
+		head = append(head, "--platform", emulatedPlatform)
 	}
 	args := append(head, append(sandbox.Args(), "-e", "GOTOOLCHAIN=auto", image, "bash", "-c", script)...)
 	cmd := exec.CommandContext(ctx, sandbox.Bin(), args...)
@@ -198,6 +205,9 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 		}
 	}
 	res := classify(step, string(out), time.Since(start))
+	if step.emulate {
+		res = emulatedResult(res)
+	}
 	res.platform = sandbox.ImagePlatform(ctx, image)
 	if image != d.Image {
 		res.Image = image
@@ -286,6 +296,9 @@ func (d *DockerRunner) imageFor(step InstallStep) (image, blocked string) {
 	// A release archive is unpacked with whatever its extension asks for, and
 	// the Go image has no xz, bzip2, or unzip, so a documented .tar.xz failed
 	// there for want of a tool every reader's machine has.
+	if step.Kind == "release-binary" && step.emulate {
+		return emulatedImage, ""
+	}
 	if step.Kind == "source-build" || step.Kind == "release-binary" {
 		return sourceBuildImage, ""
 	}
