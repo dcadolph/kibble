@@ -399,6 +399,26 @@ func TestReportTriage(t *testing.T) {
 	}
 }
 
+// TestReportNameSource checks that the table says where each repository's
+// name came from, beside the name.
+func TestReportNameSource(t *testing.T) {
+	t.Parallel()
+	results := []Result{{
+		Step:   InstallStep{Repo: "pipx", Kind: "pipx-install", nameFrom: "origin github.com/pypa/pipx"},
+		Status: StatusVerified,
+	}, {
+		Step:   InstallStep{Repo: "tool", Kind: "go-install", nameFrom: "directory"},
+		Status: StatusVerified,
+	}}
+	var buf bytes.Buffer
+	reportTable(&buf, results)
+	for _, want := range []string{"pipx  name from origin github.com/pypa/pipx", "tool  name from directory"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("table missing %q:\n%s", want, buf.String())
+		}
+	}
+}
+
 // TestRouteConditionalLines checks that a document with more lines for
 // another install route than lines that ran is named, and one where the
 // session's route was tested is not.

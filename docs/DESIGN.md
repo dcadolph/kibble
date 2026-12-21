@@ -10,6 +10,13 @@ kibble reads a repository's README, finds the install commands, and runs each on
 fresh container with nothing preinstalled. It smoke-tests the installed binary and
 reports which steps a brand-new user could actually complete.
 
+The tool is named for the checkout's origin when that is a GitHub repository, and for
+its directory otherwise, and the report says which beside the name. A workflow that
+checked pipx out into its own workspace root put it in a directory named for the
+workflow's repository, and the run called pipx kibble. A clone of a fork is named for the
+fork, which is the reader's own repository. The workflow's own repository variable is
+never read for the name, since it names the workflow and not the checkout.
+
 - Extracts install commands from fenced, inline, and indented code, so a step written
   inline in prose is not missed.
 - Runs each `go install` in a clean `golang` container from zero.

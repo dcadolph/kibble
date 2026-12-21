@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -546,5 +547,56 @@ func TestReadREADMENameCase(t *testing.T) {
 				t.Errorf("body = %q, want %q", body, "body")
 			}
 		})
+	}
+}
+
+// TestToolNameFromOrigin checks that a checkout is named for its GitHub
+// origin wherever it sits, as pipx checked out into a workflow's root
+// directory named kibble must be, and that anything else keeps its
+// directory's name.
+func TestToolNameFromOrigin(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Origin   string
+		NoGit    bool
+		WantName string
+		WantFrom string
+	}{{ // Test 0: an https origin names the tool, not the directory.
+		Origin: "https://github.com/pypa/pipx", WantName: "pipx", WantFrom: "origin github.com/pypa/pipx",
+	}, { // Test 1: an ssh origin with .git names it the same way.
+		Origin: "git@github.com:pypa/pipx.git", WantName: "pipx", WantFrom: "origin github.com/pypa/pipx",
+	}, { // Test 2: an origin that is not GitHub keeps the directory's name.
+		Origin: "https://gitlab.com/acme/tool.git", WantName: "kibble", WantFrom: "directory",
+	}, { // Test 3: a checkout with no origin keeps the directory's name.
+		WantName: "kibble", WantFrom: "directory",
+	}, { // Test 4: a folder that is no checkout keeps the directory's name.
+		NoGit: true, WantName: "kibble", WantFrom: "directory",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			dir := filepath.Join(t.TempDir(), "kibble")
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if !test.NoGit {
+				gitIn(t, dir, "init", "-q")
+			}
+			if test.Origin != "" {
+				gitIn(t, dir, "remote", "add", "origin", test.Origin)
+			}
+			name, from := toolName(dir, originRepo(dir))
+			if diff := cmp.Diff([]string{test.WantName, test.WantFrom}, []string{name, from}); diff != "" {
+				t.Errorf("name mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// gitIn runs a git command in dir and fails the test if it fails.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
 	}
 }

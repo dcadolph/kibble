@@ -148,7 +148,8 @@ func repoRemotes(paths []string, steps []InstallStep) map[string]string {
 			continue
 		}
 		if u := httpRemote(strings.TrimSpace(string(out))); u != "" {
-			remotes[repoName(p)] = u
+			name, _ := toolName(p, originRepo(p))
+			remotes[name] = u
 		}
 	}
 	seen := make(map[string]bool)

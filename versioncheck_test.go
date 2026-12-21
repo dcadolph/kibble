@@ -376,9 +376,9 @@ func TestRepoRemotes(t *testing.T) {
 		Origin      string
 		Clones      []string
 		WantRemotes map[string]string
-	}{{ // Test 0: a GitHub SSH origin becomes HTTPS.
+	}{{ // Test 0: a GitHub SSH origin becomes HTTPS, under the name the origin gives.
 		Origin:      "git@github.com:owner/repo.git",
-		WantRemotes: map[string]string{"proj": "https://github.com/owner/repo.git"},
+		WantRemotes: map[string]string{"repo": "https://github.com/owner/repo.git"},
 	}, { // Test 1: no origin falls back to the documented clone.
 		Clones:      []string{"https://github.com/owner/clone.git"},
 		WantRemotes: map[string]string{"proj": "https://github.com/owner/clone.git"},
@@ -388,7 +388,7 @@ func TestRepoRemotes(t *testing.T) {
 	}, { // Test 4: the origin wins over a documented clone.
 		Origin:      "https://github.com/owner/origin.git",
 		Clones:      []string{"https://github.com/owner/clone.git"},
-		WantRemotes: map[string]string{"proj": "https://github.com/owner/origin.git"},
+		WantRemotes: map[string]string{"origin": "https://github.com/owner/origin.git"},
 	}, { // Test 5: a GitHub SSH clone step becomes HTTPS.
 		Clones:      []string{"git@github.com:owner/clone.git"},
 		WantRemotes: map[string]string{"proj": "https://github.com/owner/clone.git"},
@@ -397,9 +397,10 @@ func TestRepoRemotes(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			dir := newRemoteRepo(t, test.Origin)
+			name, _ := toolName(dir, originRepo(dir))
 			var steps []InstallStep
 			for _, c := range test.Clones {
-				steps = append(steps, InstallStep{Repo: "proj", Kind: "git-clone", Module: c})
+				steps = append(steps, InstallStep{Repo: name, Kind: "git-clone", Module: c})
 			}
 			got := repoRemotes([]string{dir}, steps)
 			if diff := cmp.Diff(test.WantRemotes, got, cmpopts.EquateEmpty()); diff != "" {
