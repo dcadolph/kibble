@@ -37,10 +37,16 @@ func IsPlaceholderWord(tok string) bool {
 var reReaderNamed = regexp.MustCompile(
 	`^(my[-_]?[\w-]+|your[-_][\w-]+|(repo|file|dir|group|project|plugin|package|app)\d+)$`)
 
+// reRealMyName matches the published names that start with my and are not
+// stand-ins: mypy, mysql, and myst with their own programs and packages, such
+// as mypy-extensions and mysql-connector-python.
+var reRealMyName = regexp.MustCompile(
+	`^(mypyc?|mysql(d|dump|admin|import|check|sh|client)?|myst|(mypy|mysql|myst)[-_][\w-]+)$`)
+
 // IsReaderNamed reports whether a token is a stand-in name by convention, such
 // as my-project, your-pod, or repo1.
 func IsReaderNamed(tok string) bool {
-	return reReaderNamed.MatchString(tok)
+	return !reRealMyName.MatchString(tok) && reReaderNamed.MatchString(tok)
 }
 
 // reRequirement matches a Python package request that names extras, capturing
