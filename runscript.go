@@ -23,7 +23,7 @@ import (
 func pkgScriptFor(step InstallStep, timeoutSecs int) string {
 	pk := pkgKinds[step.Kind]
 	body := shellCommand(step.Raw)
-	name := step.Module
+	name := withoutExtras(step.Module)
 	if step.Kind == "npm-install" && localNpmInstall(body) {
 		body = npmLocalCmd(body)
 		pk.BinDir = `"` + npmLocalBin + `"`

@@ -837,7 +837,7 @@ func TestBareWordPlaceholderFiles(t *testing.T) {
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			if diff := cmp.Diff(test.WantResult, bareWordPlaceholder(test.Line)); diff != "" {
+			if diff := cmp.Diff(test.WantResult, bareWordPlaceholder(test.Line, nil)); diff != "" {
 				t.Errorf("bareWordPlaceholder mismatch (-want +got):\n%s", diff)
 			}
 		})

@@ -38,7 +38,7 @@ func reservedExampleHost(flat string) string {
 // Substitutions have already been applied, so a placeholder that survives
 // here is one the reader was meant to fill in.
 func (pl *planner) skipReason(cmd, flat string) (string, verdict.Reason, bool) {
-	if docblock.HasPlaceholder(docblock.CommandHead(flat)) {
+	if docblock.HasPlaceholderIn(docblock.CommandHead(flat), func(p string) bool { return pl.tree[p] }) {
 		return "docs use a placeholder the reader must fill in", verdict.ReasonPlaceholder, false
 	}
 	if host := reservedExampleHost(flat); host != "" {
@@ -137,9 +137,11 @@ func (pl *planner) skipReason(cmd, flat string) (string, verdict.Reason, bool) {
 	if miss := pl.missingGlob(flat); miss != "" {
 		return fmt.Sprintf("globs %s, which the docs never create", miss), verdict.ReasonMissingFixture, true
 	}
-	if bin != "" && bareWordPlaceholder(flat) != "" {
-		return fmt.Sprintf("docs use %q as a placeholder the reader must fill in",
-			bareWordPlaceholder(flat)), verdict.ReasonPlaceholder, false
+	if bin != "" {
+		if tok := bareWordPlaceholder(flat, pl.namesOwnSetting); tok != "" {
+			return fmt.Sprintf("docs use %q as a placeholder the reader must fill in", tok),
+				verdict.ReasonPlaceholder, false
+		}
 	}
 	if bin != "" || readsPathCommands[firstWord(flat)] {
 		if op := pl.readerNamedOperand(flat); op != "" {
@@ -308,14 +310,6 @@ func foreignShellFlag(flat string) string {
 // container cannot honestly provide, as in a benchmark dropping page caches.
 var reKernelPath = regexp.MustCompile(`(^|[\s'"=])/(proc|sys)/`)
 
-// placeholderWords are bare words docs conventionally use where the reader
-// supplies a real value, as in `fd pattern path`. Only exact, unquoted
-// positional tokens count, so a real file named pattern.txt is unaffected.
-var placeholderWords = map[string]bool{
-	"pattern": true, "path": true, "file": true, "filename": true, "dirname": true,
-	"query": true, "regex": true, "searchterm": true, "yourfile": true, "files": true,
-}
-
 // upperPlaceholderWords are all-caps stand-ins docs use for a value the reader
 // supplies, beyond the ones the noun-suffix rule already catches.
 var upperPlaceholderWords = map[string]bool{
@@ -347,8 +341,10 @@ var reUpperArg = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
 
 // bareWordPlaceholder returns the first positional token that is a
 // conventional placeholder word, or empty when none is. The command word
-// itself is exempt, since a tool could be named pattern.
-func bareWordPlaceholder(flat string) string {
+// itself is exempt, since a tool could be named pattern. An all-caps token
+// literal vouches for is a real value, such as `pipx environment --value
+// PIPX_HOME`, and a nil literal vouches for none.
+func bareWordPlaceholder(flat string, literal func(string) bool) string {
 	for _, tok := range shell.Operands(flat) {
 		if strings.HasPrefix(tok, "-") {
 			continue
@@ -356,8 +352,11 @@ func bareWordPlaceholder(flat string) string {
 		if literalUpperWords[tok] {
 			continue
 		}
-		if placeholderWords[tok] || upperPlaceholderWords[tok] ||
-			reUpperPlaceholder.MatchString(tok) || reUpperArg.MatchString(tok) {
+		if docblock.IsPlaceholderWord(tok) || upperPlaceholderWords[tok] {
+			return tok
+		}
+		if (reUpperPlaceholder.MatchString(tok) || reUpperArg.MatchString(tok)) &&
+			(literal == nil || !literal(tok)) {
 			return tok
 		}
 	}
@@ -377,20 +376,11 @@ func firstWord(flat string) string {
 	return fields[0]
 }
 
-// reReaderNamed matches an operand docs use as a stand-in name the reader
-// replaces: a my-prefixed name such as my-project, a your-prefixed one such
-// as your-pod, or a noun with a number such as repo1. Each is a naming
-// convention that says "yours goes here".
-// Words such as foo are not in the class, since docs use them as real example
-// values, and a token with an extension is not either.
-var reReaderNamed = regexp.MustCompile(
-	`^(my[-_]?[\w-]+|your[-_][\w-]+|(repo|file|dir|group|project|plugin|package|app)\d+)$`)
-
 // readerNamedOperand returns the first operand of a line that reads as a
 // name the reader supplies, or empty when none does. A name the repo or an
 // earlier line provides is real, and a value given to an output flag is one
-// the line writes. A file-shaped token never matches, since reReaderNamed
-// allows no dot, so missingFile decides file names. A --flag=value value is
+// the line writes. A file-shaped token never matches, since a reader's
+// name holds no dot, so missingFile decides file names. A --flag=value value is
 // never an operand. A value written after a space cannot be told from an
 // operand without the flag's arity, so it is read as one.
 func (pl *planner) readerNamedOperand(flat string) string {
@@ -401,7 +391,7 @@ func (pl *planner) readerNamedOperand(flat string) string {
 		}
 		for _, part := range strings.Split(tok, ",") {
 			part = strings.TrimSuffix(part, "/")
-			if !reReaderNamed.MatchString(part) || pl.tree[part] || pl.created[part] {
+			if !docblock.IsReaderNamed(part) || pl.tree[part] || pl.created[part] {
 				continue
 			}
 			return part
