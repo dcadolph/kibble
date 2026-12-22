@@ -76,6 +76,9 @@ func TestHasPlaceholderExtras(t *testing.T) {
 		// Test 48: A line no parser accepts keeps the plain reading.
 		{Line: `pip install "black[d]`, WantResult: true},
 		{Line: `pip install`, WantResult: false},
+		// Test 50: A real name that starts with my is not a stand-in.
+		{Line: `pip install "mypy[dmypy]"`},
+		{Line: `pip install "mytool[d]"`, WantResult: true},
 	}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -109,6 +112,39 @@ func TestHasPlaceholderInCheckout(t *testing.T) {
 			t.Parallel()
 			if diff := cmp.Diff(test.WantResult, HasPlaceholderIn(test.Line, exists)); diff != "" {
 				t.Errorf("HasPlaceholderIn(%q) mismatch (-want +got):\n%s", test.Line, diff)
+			}
+		})
+	}
+}
+
+// TestIsReaderNamed checks that published names starting with my read as real
+// and that every other my name stays a stand-in.
+func TestIsReaderNamed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Names      []string
+		WantResult bool
+	}{{ // Test 0: Published names.
+		Names: []string{
+			"mypy", "mypyc", "mysql", "mysqld", "mysqldump", "mysqladmin", "mysqlimport",
+			"mysqlcheck", "mysqlsh", "mysqlclient", "myst",
+		},
+	}, { // Test 1: Names in a published family.
+		Names: []string{"mypy-extensions", "mypy_boto3_s3", "mysql-connector-python", "myst-parser"},
+	}, { // Test 2: Stand-ins, with and without a separator.
+		Names: []string{
+			"my-project", "my_project", "myapp", "mytool", "mysite", "mypackage", "my-mypy",
+			"mysqlthing", "mystyle", "mystery",
+		},
+		WantResult: true,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			for _, name := range test.Names {
+				if diff := cmp.Diff(test.WantResult, IsReaderNamed(name)); diff != "" {
+					t.Errorf("IsReaderNamed(%q) mismatch (-want +got):\n%s", name, diff)
+				}
 			}
 		})
 	}
