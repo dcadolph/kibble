@@ -384,7 +384,10 @@ If the tool reached for something the document never mentions, the verdict is
 `BLOCKED`, since the document may be incomplete or the tool may have a bug and kibble
 cannot tell which. If the container lacks a program, the verdict is `SKIP`. An operand
 written as a stand-in name, such as `my-project` or `repo1`, is a placeholder the reader
-fills in, so that line is a `SKIP`. Documents under directories named for an older
+fills in, so that line is a `SKIP`. The extras in `pipx install "pipx[uv]"` and a setting
+the tool's own source names, such as `PIPX_HOME` for pipx, are typed as written, so those
+lines run. An install that warns the package lacks an extra the line names is `BLOCKED`,
+since the exit of 0 hides that part of the line did nothing. Documents under directories named for an older
 version are not replayed, so a project's current docs are tested and its archived ones
 are not. A reStructuredText document, a `README.rst` or a page in a `docs/` tree, is read
 by the same rules: a `code-block` in a shell language runs like a fenced block, and a

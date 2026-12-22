@@ -575,6 +575,27 @@ every command: `git commit -m my-message` is not reading a path. A numbered slot
 fill, and a placeholder. The same slot inside a quoted argument is the tool's own, as in
 fzf's field bindings, and the line runs.
 
+Square brackets and capitals usually mark a slot, and two uses of them do not. The first
+is a Python package request with extras, as in `pipx install "pipx[uv]"`. Its brackets are
+typed as written when the word is a package argument of an install or run command of pip,
+pipx, uv, or uvx, or the value of a flag that takes a package, such as `--spec`, `--from`,
+or `--with`. The name must be a real one, or `.` or a path in the checkout, and so must
+every extra: `mytool[feature]`, `name[extra]`, and `black[EXTRA]` stay placeholders, and so
+does `black[d]==VERSION`. Only the brackets of such a word are cleared, and the rest of the
+line is still searched, so a stand-in owner in the URL after it still skips the line. The
+second is the tool's own setting, as in `pipx environment --value PIPX_HOME`. An all-caps
+word is literal when it starts with the tool's name in capitals and an underscore, and the
+project's source, outside its docs and tests, spells the same word. The prefix alone would
+run a synopsis such as `pipx install PIPX_PACKAGE`, and the source alone would run
+`PACKAGE`. A name the source builds at run time is not found and stays a placeholder.
+
+An install can exit 0 without the extra it was asked for. pip and `uv add` install the
+package and print a warning that it does not provide the extra. When the warning names a
+package and an extra the line itself wrote, the line is `BLOCKED` with the reason
+`no-evidence` and the warning as its detail. A warning about a dependency's own extras says
+nothing about the line and changes nothing. `uv pip install`, `uvx --from`, `pipx install`,
+and `pipx run --spec` print no warning, so a missing extra cannot be seen there.
+
 Check mode is documented behavior. A subcommand such as `check`, `lint`, or `audit`
 exits nonzero when it finds something, and so does a documented tool given a flag that
 says report only: `--fix=false`, `--no-fix`, `--check`, `--dry-run`, or `--diff`. The
