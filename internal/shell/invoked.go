@@ -88,6 +88,8 @@ func Invoked(c Cmd) Cmd {
 			return c
 		}
 		c.Words = w.command(c.Words[1:])
+		// What a wrapper runs is always the tail of its own words.
+		c.Spans = c.Spans[max(0, len(c.Spans)-len(c.Words)):]
 		if len(c.Words) == 0 {
 			return c
 		}

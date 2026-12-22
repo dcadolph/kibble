@@ -298,6 +298,7 @@ func (rn repoNames) owns(s InstallStep) bool {
 // registry package, so @scope/tool@2 offers @scope/tool, and every path element for a
 // URL, so git+https://github.com/psf/black.git@main offers black.
 func packageCandidates(pkg string) []string {
+	pkg = withoutExtras(pkg)
 	if !strings.Contains(pkg, "://") && !strings.HasPrefix(pkg, "git+") {
 		out := []string{pkg, packageBinary(pkg)}
 		if loc := reVersionSuffix.FindStringIndex(pkg); loc != nil && loc[0] > 0 {

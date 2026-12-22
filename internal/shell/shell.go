@@ -29,10 +29,21 @@ type Cmd struct {
 	// quoting resolved. A word whose value depends on an expansion keeps the
 	// expansion's source text, since its real value is unknown until it runs.
 	Words []string
+	// Spans are where each of Words sits in the line as written, quotes
+	// included. A declaration such as export has none.
+	Spans []Span
 	// Expanded marks a command holding a substitution or expansion whose
 	// value kibble cannot know without running it, in an argument or in an
 	// assignment prefixing the command.
 	Expanded bool
+}
+
+// Span is the byte range one word covers in a line.
+type Span struct {
+	// Start is the offset of the word's first byte.
+	Start int
+	// End is the offset just past the word's last byte.
+	End int
 }
 
 // Name returns the command's program name, or empty when it has none.
@@ -154,6 +165,7 @@ func Parse(cmd string) (Line, bool) {
 					c.Expanded = true
 				}
 				c.Words = append(c.Words, text)
+				c.Spans = append(c.Spans, Span{Start: int(w.Pos().Offset()), End: int(w.End().Offset())})
 			}
 			// A CallExpr with assignments and no words is a bare assignment,
 			// which is the shell's own state and nothing else's.

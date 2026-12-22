@@ -455,12 +455,9 @@ func classifyLine(repo, line string) (InstallStep, string, bool) {
 		}, repo + "|brew|" + target, true
 	}
 	if kind, pkg, ok := classifyPackage(repo, line); ok {
-		// The package name is asked rather than the line: Python extras such
-		// as httpie[socks] are shaped like a bracketed placeholder, and the
-		// name has already had them removed.
 		return InstallStep{
 			Repo: repo, Kind: kind, Raw: strings.TrimSpace(line),
-			Module: pkg, Binary: packageBinary(pkg), Run: !docblock.HasPlaceholder(pkg),
+			Module: pkg, Binary: packageBinary(pkg), Run: run,
 		}, repo + "|" + kind + "|" + pkg, true
 	}
 	if reGitClone.MatchString(line) {
@@ -549,7 +546,8 @@ func classifyPackage(repo, line string) (string, string, bool) {
 			continue
 		}
 		pkg := normalizePackage(installTarget(line, inv.Words...))
-		if pkg == "" || (bootstrapPackages[pkg] && normalizeName(pkg) != normalizeName(repo)) {
+		bare := withoutExtras(pkg)
+		if pkg == "" || (bootstrapPackages[bare] && normalizeName(bare) != normalizeName(repo)) {
 			continue
 		}
 		return inv.Kind, pkg, true
@@ -681,16 +679,33 @@ var valueFlags = map[string]bool{
 // such as the `==1.2` in black==1.2.
 var reVersionSpec = regexp.MustCompile(`(==|>=|<=|~=|!=|>|<)`)
 
-// normalizePackage reduces a documented package argument to its bare name, so
-// `"black[jupyter]"` and `ruff>=0.5` both name the package they install. The
-// documented line still runs verbatim; this is only what kibble calls it.
+// rePackageExtras matches a package name with Python extras, capturing the
+// name and the extras with their brackets.
+var rePackageExtras = regexp.MustCompile(`^([^\[\]]+)(\[[^\[\]]+\])`)
+
+// normalizePackage reduces a documented package argument to its name, so
+// `ruff>=0.5` names ruff. Extras stay, since `pipx` and `pipx[uv]` are two
+// installs and the second can break alone. The documented line still runs
+// verbatim; this is only what kibble calls it.
 func normalizePackage(pkg string) string {
 	pkg = strings.Trim(pkg, `"'`)
+	if m := rePackageExtras.FindString(pkg); m != "" {
+		return m
+	}
 	if i := strings.Index(pkg, "["); i > 0 {
 		pkg = pkg[:i]
 	}
 	if loc := reVersionSpec.FindStringIndex(pkg); loc != nil && loc[0] > 0 {
 		pkg = pkg[:loc[0]]
+	}
+	return pkg
+}
+
+// withoutExtras returns a package request without its extras, which is the
+// name the package goes by once installed.
+func withoutExtras(pkg string) string {
+	if m := rePackageExtras.FindStringSubmatch(pkg); m != nil {
+		return m[1]
 	}
 	return pkg
 }
@@ -722,7 +737,8 @@ func installTarget(line string, words ...string) string {
 		if strings.HasPrefix(tok, "-") {
 			continue
 		}
-		if tok == "." || strings.HasPrefix(tok, "./") || strings.HasPrefix(tok, "/") {
+		if path := strings.TrimLeft(tok, `"'`); path == "." || strings.HasPrefix(path, ".[") ||
+			strings.HasPrefix(path, "./") || strings.HasPrefix(path, "/") {
 			return ""
 		}
 		return tok
@@ -736,6 +752,7 @@ func installTarget(line string, words ...string) string {
 // names the repository in its owner/name path, so an archive or a ref does not
 // become the name.
 func packageBinary(pkg string) string {
+	pkg = withoutExtras(pkg)
 	if strings.Contains(pkg, "://") {
 		if els := packageCandidates(pkg); len(els) > 1 {
 			return els[1]

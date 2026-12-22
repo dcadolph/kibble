@@ -23,7 +23,7 @@ import (
 func pkgScriptFor(step InstallStep, timeoutSecs int) string {
 	pk := pkgKinds[step.Kind]
 	body := shellCommand(step.Raw)
-	name := step.Module
+	name := withoutExtras(step.Module)
 	if step.Kind == "npm-install" && localNpmInstall(body) {
 		body = npmLocalCmd(body)
 		pk.BinDir = `"` + npmLocalBin + `"`
@@ -142,6 +142,7 @@ if [ "$code" -ne 0 ]; then
   exit 0
 fi
 printf 'BUILDCODE=0\n'
+printf '%%s\n' "$out" | grep -iE 'does not (provide|have) (the|an) extra' | head -n 4
 after=$(ls "$BINDIR" 2>/dev/null | sort)
 newbins=$(comm -13 <(printf '%%s\n' "$before") <(printf '%%s\n' "$after"))
 own=''

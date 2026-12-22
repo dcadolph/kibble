@@ -81,7 +81,7 @@ func TestClassifyLine(t *testing.T) {
 		WantKind: "pip-install", WantMod: "<package>", WantRun: false, WantOK: true,
 	}, { // Test 16: Python extras are not a placeholder, so the install runs.
 		In:       "pip install 'httpie[socks]'",
-		WantKind: "pip-install", WantMod: "httpie", WantRun: true, WantOK: true,
+		WantKind: "pip-install", WantMod: "httpie[socks]", WantRun: true, WantOK: true,
 	}, { // Test 17: A quoted flag value before the module is skipped.
 		In:       "go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest",
 		WantKind: "go-install", WantMod: "github.com/golang-migrate/migrate/v4/cmd/migrate@latest",

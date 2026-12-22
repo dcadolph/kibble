@@ -643,7 +643,14 @@ var reToolName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 // before running it. The planner asks it of an example line and the extractor
 // asks it of an install line, so both read placeholders the same way.
 func HasPlaceholder(s string) bool {
-	return rePlaceholder.MatchString(s) || hasNumberedSlot(s)
+	return HasPlaceholderIn(s, nil)
+}
+
+// HasPlaceholderIn is HasPlaceholder for a line that runs in a checkout, where
+// exists reports whether the checkout holds a path. It lets the extras of a
+// local project, as in `pip install -e "./plugin[dev]"`, read as written.
+func HasPlaceholderIn(s string, exists func(string) bool) bool {
+	return rePlaceholder.MatchString(withoutLiteralExtras(s, exists)) || hasNumberedSlot(s)
 }
 
 // reNumberedSlot matches a whole shell word that is a numbered template slot

@@ -258,6 +258,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 	pl := &planner{
 		rec:      rec,
 		plan:     p,
+		dir:      dir,
 		binaries: map[string]bool{},
 		provided: map[string]bool{},
 		tree:     tree,
@@ -410,6 +411,12 @@ type planner struct {
 	rec *Recognizer
 	// plan is the plan being built.
 	plan *Plan
+	// dir is the local checkout, or empty when there is none.
+	dir string
+	// sourceNames holds the names in the project's source that carry its own
+	// prefix. It is nil until a line needs it, since filling it reads every
+	// source file.
+	sourceNames map[string]bool
 	// binaries is the set of documented binary names.
 	binaries map[string]bool
 	// provided is the set of other tools earlier example lines installed, so
