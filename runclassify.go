@@ -94,6 +94,10 @@ func classify(step InstallStep, out string, dur time.Duration) Result {
 		res.Detail = fmt.Sprintf("exceeded timeout after %s", dur.Round(time.Second))
 	case buildCode != 0:
 		res = convictBuild(res, step, tail, buildCode)
+	case missingExtra(step.Raw, strings.Join(tail, "\n")) != "":
+		res.Status = StatusBlocked
+		res.Reason = ReasonNoEvidence
+		res.Detail = missingExtraDetail + missingExtra(step.Raw, strings.Join(tail, "\n"))
 	case noBin:
 		res.Status = StatusRan
 		res.Detail = "recipe exited 0 but produced no binary to smoke-test"

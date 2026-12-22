@@ -62,6 +62,11 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 	case wrapped && o.code == 124:
 		lr.Status = StatusTimeout
 		lr.Detail = fmt.Sprintf("gave no result within %s", lineBudget)
+	case o.code == 0 && missingExtra(lr.Cmd, o.output) != "":
+		lr.Status = StatusBlocked
+		lr.Reason = ReasonNoEvidence
+		lr.Detail = missingExtraDetail + missingExtra(lr.Cmd, o.output)
+		lr.output, lr.cwd = o.output, o.cwd
 	case o.code == 0:
 		lr.Status = StatusVerified
 		if l.File != "" {
