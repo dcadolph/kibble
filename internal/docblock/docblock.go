@@ -650,7 +650,7 @@ func HasPlaceholder(s string) bool {
 // exists reports whether the checkout holds a path. It lets the extras of a
 // local project, as in `pip install -e "./plugin[dev]"`, read as written.
 func HasPlaceholderIn(s string, exists func(string) bool) bool {
-	return rePlaceholder.MatchString(withoutLiteralExtras(s, exists)) || hasNumberedSlot(s)
+	return rePlaceholder.MatchString(withoutMarkup(withoutLiteralExtras(s, exists))) || hasNumberedSlot(s)
 }
 
 // reNumberedSlot matches a whole shell word that is a numbered template slot
