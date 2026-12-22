@@ -203,7 +203,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dcadolph/kibble@v1.10.0
+      - uses: dcadolph/kibble@v1.10.1
         with:
           repo: .
           # args: -strict        # fail on timeouts, smoke failures, drift, and gaps too
