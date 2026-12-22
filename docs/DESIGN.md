@@ -560,7 +560,9 @@ that waited for an answer on a closed stdin, which is a `SKIP` as interactive.
 An operand written as a stand-in name is a placeholder the reader fills in, and the line
 is a `SKIP`. The class is a `my`-prefixed name such as `my-project` or `my_package`, and a
 noun followed by a number: `repo`, `file`, `dir`, `group`, `project`, `plugin`, `package`,
-or `app`, as in `repo1`. Both are a naming convention that says "yours goes here". Words
+or `app`, as in `repo1`. Both are a naming convention that says "yours goes here". The
+published names `mypy`, `mysql`, and `myst` are not stand-ins, and neither are their own
+programs and packages, such as `mysqldump`, `mypy-extensions`, and `myst-parser`. Words
 such as `foo` are not in the class, because docs use them as real example values and the
 line runs and does what the document says. A reserved example host is a placeholder too:
 `example.com`, `example.net`, `example.org`, or a name under `.example`, `.test`, or
@@ -575,7 +577,7 @@ every command: `git commit -m my-message` is not reading a path. A numbered slot
 fill, and a placeholder. The same slot inside a quoted argument is the tool's own, as in
 fzf's field bindings, and the line runs.
 
-Square brackets and capitals usually mark a slot, and two uses of them do not. The first
+Square brackets and capitals usually mark a slot, and three uses of them do not. The first
 is a Python package request with extras, as in `pipx install "pipx[uv]"`. Its brackets are
 typed as written when the word is a package argument of an install or run command of pip,
 pipx, uv, or uvx, or the value of a flag that takes a package, such as `--spec`, `--from`,
@@ -588,6 +590,13 @@ word is literal when it starts with the tool's name in capitals and an underscor
 project's source, outside its docs and tests, spells the same word. The prefix alone would
 run a synopsis such as `pipx install PIPX_PACKAGE`, and the source alone would run
 `PACKAGE`. A name the source builds at run time is not found and stays a placeholder.
+
+The third is console markup, as in `rich "Hello [b]World[/b]!"`. The closing tag is what
+tells a style from a slot, so the rule is not tied to one tool. Both tags must sit inside
+the quotes of one shell word, and the closing tag must repeat the style or be `[/]`, which
+closes the latest open tag. A style written in capitals, or as `style`, `color`, `tag`, or
+`name`, is a slot. Only the brackets of a matched pair are cleared, so
+`"[b]Hello [name][/b]"` still skips.
 
 An install can exit 0 without the extra it was asked for. pip and `uv add` install the
 package and print a warning that it does not provide the extra. When the warning names a
