@@ -118,3 +118,70 @@ func TestRefusedClone(t *testing.T) {
 		})
 	}
 }
+
+// TestRefusedCloneNegatedAccess checks that an access word the introduction
+// negates does not excuse a refused clone, and that the nearest introduction
+// that speaks of access decides.
+func TestRefusedCloneNegatedAccess(t *testing.T) {
+	t.Parallel()
+	const (
+		private = "This repository isn't public, it's private:"
+		invite  = "You can't clone this private repository without an invite:"
+	)
+	tests := []struct {
+		Heading    string
+		Above      string
+		Comment    string
+		WantStatus Status
+	}{{ // Test 0: gh-dash's line for everyone outside the program.
+		Above: "If you're **not** in the insiders program:", WantStatus: StatusFail,
+	}, { // Test 1: the line for those in it.
+		Above: "If you are in the insiders program:", WantStatus: StatusBlocked,
+	}, { // Test 2: a contracted negation.
+		Above: "If you aren't a sponsor:", WantStatus: StatusFail,
+	}, { // Test 3: a non prefix.
+		Above: "For non-sponsors:", WantStatus: StatusFail,
+	}, { // Test 4: a comma ends the negation's reach.
+		Above: private, WantStatus: StatusBlocked,
+	}, { // Test 5: only a form of "to be" negates.
+		Above: invite, WantStatus: StatusBlocked,
+	}, { // Test 6: a negated paragraph outranks the heading.
+		Heading: "Sponsors", Above: "If you are not a sponsor:", WantStatus: StatusFail,
+	}, { // Test 7: a negated comment outranks the paragraph.
+		Above: "For sponsors:", Comment: "# if you are not a sponsor", WantStatus: StatusFail,
+	}, { // Test 8: a comment that says nothing of access leaves it to the paragraph.
+		Above: "For sponsors:", Comment: "# with git", WantStatus: StatusBlocked,
+	}, { // Test 9: curly apostrophe, any case, and underscore emphasis.
+		Above: "If you’re _NOT_ part of the insiders:", WantStatus: StatusFail,
+	}, { // Test 10: four words between is out of reach.
+		Above: "This is not open to everyone but private:", WantStatus: StatusBlocked,
+	}, { // Test 11: a word that is not negated still counts beside one that is.
+		Above: "If you are not a sponsor, request access:", WantStatus: StatusBlocked,
+	}, { // Test 12: a dash ends the negation's reach.
+		Above: "This is not public - private for now:", WantStatus: StatusBlocked,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			heading := test.Heading
+			if heading == "" {
+				heading = "Setup"
+			}
+			markdown := "# " + heading + "\n\n" + test.Above + "\n\n```bash\n" + test.Comment +
+				"\ngit clone https://github.com/acme/tool\n```\n"
+			var step InstallStep
+			for _, s := range ExtractorWith(repoNames{}).Extract("tool", markdown) {
+				if s.Kind == "git-clone" {
+					step = s
+				}
+			}
+			if step.Kind == "" {
+				t.Fatal("no clone step extracted")
+			}
+			got := classify(step, "BUILDCODE=128\nCloning into 'tool'...\n"+testRefusal+"\n", time.Second)
+			if diff := cmp.Diff(test.WantStatus, got.Status); diff != "" {
+				t.Errorf("status mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
