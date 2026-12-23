@@ -242,6 +242,22 @@ the tool from the checkout also takes every tracked file whatever its size, wher
 over 2 MB is otherwise left out: k6 vendors a 4.9 MB table and does not compile without it.
 If that pushes the tree past the stream cap, the size limit comes back.
 
+A Python project's image follows the range it states. The newest Python under a stated
+upper bound is used, since the default image moves past a supported release and a reader on
+a supported Python would install fine. The checkout states the range of the code in it, and
+a reader installs a release, whose range can be narrower: aider's checkout allows Python
+3.14 while its newest release stops at 3.12, so pip on 3.14 fell back to a release years
+old and the install read as broken. So for a pip, pipx, or uv tool install of a plain
+package name, kibble asks pypi.org for the range of the release the line would fetch, the
+pinned one or the newest. The lower of the two bounds picks the image for the install and
+for the examples that run on it, and the detail says when the release's bound did. Two
+ranges with no Python in common block the step, with both ranges in the detail.
+
+Some lines get no lookup, because the newest release says nothing of what they install: a
+path, a URL, a git source, another index, a wildcard, an upper bound, `--pre`, and a line
+that picks its own Python. A lookup that fails, or a release that states no range, leaves
+the checkout's range to decide. Each package and version is asked for once per run.
+
 ## What the container is, and is not
 
 The clean room is one Linux container on the runner's architecture, with a network and
@@ -618,6 +634,32 @@ package and an extra the line itself wrote, the line is `BLOCKED` with the reaso
 `no-evidence` and the warning as its detail. A warning about a dependency's own extras says
 nothing about the line and changes nothing. `uv pip install`, `uvx --from`, `pipx install`,
 and `pipx run --spec` print no warning, so a missing extra cannot be seen there.
+
+Git answers a private repository and one that does not exist in the same words, `could not
+read Username`, so a refused `git clone` cannot tell a reader without access from a dead
+link. The document has to give the reason. The clone is `BLOCKED` with the reason
+`needs-credentials` when the text that introduces it says access is limited, in a closed
+list of words such as "insiders", "sponsors", "private", and "request access". The nearest
+introduction that holds a listed word decides, looking first at the comment above the line
+in its block, then at the paragraph or list item above the block, then at the heading. A
+sponsors badge or section elsewhere on the page says nothing of the clone. A word the text
+negates does not count, as in "if you are not in the insiders program" or "for
+non-sponsors", because that clone is offered to everyone. The negation has to be of a form
+of "to be", at most three words back with no punctuation between, so "this repository isn't
+public, it's private" still says access is limited. The clone is `BLOCKED` as well when it
+names the checkout's own GitHub origin, since that is someone checking their own private
+repository. Every other refused clone is a `FAIL`: the repository is private or gone, and
+the docs do not say access is needed. A submodule's refusal is not read this way.
+
+A build that cannot find a system library is `BLOCKED` with the reason `missing-dependency`
+when the same document installs that library with a system package command somewhere else.
+hurl's Cargo section never mentions libclang, and its list of packages for building from
+source does. The page holds the answer, so the document is not wrong, and the detail names
+the library and the heading above the command that installs it, since a reader of the failing
+section alone still meets the error. Names are compared without a leading `lib`, a trailing
+`-dev` or `-devel`, and version digits, so `libclang-dev` provides `libclang`. Every library
+the output names must be installed by the page. One it never mentions leaves the verdict as it
+was, and so does a recipe that ran the package command itself and failed anyway.
 
 Check mode is documented behavior. A subcommand such as `check`, `lint`, or `audit`
 exits nonzero when it finds something, and so does a documented tool given a flag that

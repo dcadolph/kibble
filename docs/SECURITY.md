@@ -33,6 +33,10 @@ guarantee. So:
 - Running kibble against a repository you do not trust is running that repository's
   chosen commands on your Docker daemon. Do it the way you would run their Makefile:
   in a sandbox you are prepared to lose.
+- kibble itself makes two kinds of lookup from your machine, outside the container. A
+  documented brew step is looked up on `formulae.brew.sh` and in its tap on
+  `raw.githubusercontent.com`. A documented pip, pipx, or uv tool install is looked up on
+  `pypi.org`, which is sent the package name and a pinned version.
 - Default kibble never contacts a model provider. Only `-suggest` does, it sends only
   the documented lines the engine could not settle, and the Ollama route keeps even
   that on your own machine.

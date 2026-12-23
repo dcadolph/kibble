@@ -354,6 +354,17 @@ verdict claims the documented step works:
   not, so the reader has what kibble lacked. A file block that holds such a directive is
   never written. Every other failure in such a document stands,
   and the example result counts the documents that use includes.
+- `BLOCKED` with the reason `needs-credentials` also covers a `git clone` the host refused
+  without a sign-in, when the docs introduce it as limited to some readers, such as
+  sponsors, or when it is the repository being checked. Any other refused clone is `FAIL`,
+  since a reader finds a repository that is private or gone.
+- `BLOCKED` with the reason `missing-dependency` means a build could not find a system
+  library, and the same page installs that library with a package command the failing step
+  did not run. The detail names the library and the heading it is installed under. A
+  library the page never installs leaves the verdict as it was.
+- A detail that says "ran on python:3.12, the newest Python aider-chat 0.86.2 supports"
+  means the release on PyPI supports an older Python than the checkout does. A reader
+  installs the release, so kibble runs the install and its examples on that Python.
 - A line that only opens an editor or file browser on one path or `.`, such as `code ./`,
   is skipped with the reason "opens an editor", and the rest of its block runs.
 - A prompted block shows commands after `$`. One unprompted line also runs: a bare `cd`
@@ -456,6 +467,12 @@ behind a proxy or a corporate CA, or only with a private registry configured, is
 documentation kibble cannot speak to. A block whose own prose scopes it to another
 operating system is skipped and said so, rather than run and blamed. Nothing here is a
 verdict about your reader's laptop; it is a verdict about a clean machine.
+
+kibble itself looks up two kinds of name outside the container: a documented Homebrew
+formula or cask, on formulae.brew.sh and in its tap on GitHub, and a documented pip,
+pipx, or uv tool install on pypi.org, for the Python range its release states. Only the
+package name and a pinned version are sent to pypi.org. If that lookup fails, the
+checkout's own range decides.
 
 ## Security
 
