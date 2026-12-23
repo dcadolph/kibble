@@ -1270,6 +1270,15 @@ func TestPlanFile(t *testing.T) {
 		Markdown:  "```sh\n# run.sh\nuv sync\n```\n",
 		Tree:      []string{"run.sh"},
 		WantLines: nil,
+	}, { // Test 17: textual gives the file through a snippets include, so its reader lacks nothing.
+		Markdown: "```python title=\"weather04.py\" hl_lines=\"4\"\n--8<-- \"docs/weather04.py\"\n```\n\n" +
+			"```\nuv run weather04.py\n```\n",
+		WantLines: []string{"uv run weather04.py file= need=weather04.py line=6"},
+	}, { // Test 18: a file that only mentions the marker inside a line is written.
+		Markdown: "```python title=\"mark.py\"\nMARK = \"--8<--\"\n```\n",
+		WantLines: []string{
+			"cat > 'mark.py' <<'KIBBLE_FILE_END'\nMARK = \"--8<--\"\nKIBBLE_FILE_END file=mark.py need= line=2",
+		},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -1792,5 +1801,45 @@ func TestPlanUvBlocks(t *testing.T) {
 	other.Merge("a.md", plan)
 	if !other.Uv {
 		t.Error("merge dropped the uv flag")
+	}
+}
+
+// TestBuildPlanClonedSelf checks that only the steps after a line cloning the
+// repository being checked are marked, and that merging keeps the mark.
+func TestBuildPlanClonedSelf(t *testing.T) {
+	t.Parallel()
+	const run = "```sh\nuv sync\n```\n\n"
+	tests := []struct {
+		Markdown   string
+		WantCloned []bool
+	}{{ // Test 0: A clone between two blocks marks the second.
+		Markdown:   run + "```sh\ngit clone https://github.com/a/repo\n```\n\n" + run,
+		WantCloned: []bool{false, true},
+	}, { // Test 1: A clone of another repository marks nothing.
+		Markdown:   "```sh\ngit clone https://github.com/a/other\n```\n\n" + run,
+		WantCloned: []bool{false},
+	}, { // Test 2: No clone.
+		Markdown: run, WantCloned: []bool{false},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			rec := testRecognizer()
+			rec.ClonesSelf = func(flat string) bool {
+				return strings.HasPrefix(flat, "git clone") && strings.HasSuffix(flat, "/repo")
+			}
+			merged := &Plan{}
+			merged.Merge("a.md", BuildPlan("repo", t.TempDir(), test.Markdown, []string{"uv"}, nil, nil, rec))
+			var got []bool
+			for _, s := range merged.Steps {
+				got = append(got, s.ClonedSelf)
+			}
+			if diff := cmp.Diff(test.WantCloned, got); diff != "" {
+				t.Errorf("cloned mismatch (-want +got):\n%s", diff)
+			}
+			if merged.Dir == "" {
+				t.Error("merged plan lost the checkout directory")
+			}
+		})
 	}
 }

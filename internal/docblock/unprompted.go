@@ -3,6 +3,7 @@ package docblock
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -12,6 +13,9 @@ var (
 	// reInclude matches an include directive a documentation site renders
 	// into the page: mkdocs' {* path *} and the snippets extension's --8<--.
 	reInclude = regexp.MustCompile(`\{\*\s*\S+.*\*\}|--8<--`)
+	// reIncludeLine matches a line that is an include directive and nothing
+	// else, so the site puts another file's text in its place.
+	reIncludeLine = regexp.MustCompile(`^\s*(?:\{\*\s*\S+.*\*\}|--8<--(?:\s.*)?)\s*$`)
 )
 
 // scaffoldNames are the commands whose new project directory is named by the
@@ -112,4 +116,10 @@ func UnpromptedCds(raw []string) map[string]bool {
 // include directive its site renders, which kibble does not.
 func HasIncludes(markdown string) bool {
 	return reInclude.MatchString(markdown)
+}
+
+// HasIncludeLine reports whether a block's lines hold an include directive
+// where the site shows the reader another file's text.
+func HasIncludeLine(lines []string) bool {
+	return slices.ContainsFunc(lines, reIncludeLine.MatchString)
 }

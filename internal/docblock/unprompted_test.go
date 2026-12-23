@@ -69,3 +69,30 @@ func TestHasIncludes(t *testing.T) {
 		})
 	}
 }
+
+// TestHasIncludeLine checks which block lines are an include directive.
+func TestHasIncludeLine(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		Lines      []string
+		WantResult bool
+	}{{ // Test 0: a snippets include among other lines.
+		Lines: []string{"import os", `    --8<-- "app/main.py"`}, WantResult: true,
+	}, { // Test 1: the snippets block form.
+		Lines: []string{"--8<--", "app/main.py", "--8<--"}, WantResult: true,
+	}, { // Test 2: mkdocs' include with highlighted lines.
+		Lines: []string{"{* app/main.py hl[3] *}"}, WantResult: true,
+	}, { // Test 3: the marker inside a line of code.
+		Lines: []string{`MARK = "--8<--"`}, WantResult: false,
+	}, { // Test 4: no lines.
+		Lines: nil, WantResult: false,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(test.WantResult, HasIncludeLine(test.Lines)); diff != "" {
+				t.Errorf("include line mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

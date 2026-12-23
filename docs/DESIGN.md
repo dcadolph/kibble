@@ -411,6 +411,20 @@ says "No solution found" when it fails. The same holds for installers such as pi
 whose resolver speaks the same words. Output that is a vocabulary error, an unknown or
 unexpected flag, option, argument, or subcommand, stays `FAIL`.
 
+A documented tool that fails on a missing module because it read the checkout's own config
+is `checkout-state` too. mkdocs' guides run `mkdocs build` in the reader's project, and at
+the top of MkDocs' checkout that builds MkDocs' website, whose `mkdocs.yml` needs extensions
+a plain install does not bring. The line must run the tool at the top of the checkout, and a
+tracked config there must carry the tool's name, such as `mkdocs.yml`, `eslint.config.js`, or
+`.toolrc`. Then one of two proofs is needed: Node's require stack lists that config, or the
+config names the module as a whole token or the start of a dotted or slashed one. The failure
+stands when the document named the module itself, in the line or in a file it wrote, when it
+wrote that config, when it cloned this repository first, and when the missing module is the
+tool's own package. With only the config's text as proof it also stands when the project's
+own source imports the module, since the tool may have shipped without a dependency:
+`mkdocs.yml` lists `yaml` as a language to highlight, and mkdocs imports `yaml`. A missing
+plugin or theme has no signature, so it is already `no-evidence`.
+
 A scaffold line the checkout stopped, such as `goreleaser init` refusing because
 goreleaser's own configuration is already there, taints the same tool's later lines in
 that document: they read the checkout's project, not the one the document creates. Their
@@ -796,8 +810,10 @@ Some documents give their code through include directives the site renders, mkdo
 `{* path *}` or the snippets extension's `--8<--`. kibble does not render them, so a module
 or file such a document hands the reader is missing in the session. In such a document a
 missing-module failure, or a gap for a file no step creates, reads `BLOCKED` with the
-reason `unrendered-include`. The check is per document, and every other failure there
-convicts as usual. The example result counts the documents that give code this way, so
+reason `unrendered-include`. A titled file block that holds a directive line is never
+written, since the file would carry the directive and not the text the reader sees:
+textual's worker guide gives `weather04.py` that way. The check is per document, and every
+other failure there convicts as usual. The example result counts the documents that give code this way, so
 the gap in coverage is visible.
 
 ## Drift, in both directions
