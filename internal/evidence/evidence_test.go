@@ -331,6 +331,27 @@ func TestFind(t *testing.T) {
 	}, { // Test 68: a crate name only inside a word the line writes is not that word.
 		Output: "error: could not find `rip` in registry `crates-io` with version `*`\n",
 		Cmd:    "cargo install ripgrep",
+	}, { // Test 69: Click 8.5 quotes the option it does not have.
+		Output:   "Usage: tool [OPTIONS]\n\nError: No such option '--nope'. Did you mean '--name'?\n",
+		Cmd:      "tool --nope",
+		WantSig:  UnknownFlag,
+		WantLine: "Error: No such option '--nope'. Did you mean '--name'?", WantOK: true,
+	}, { // Test 70: Click 8.1 writes it after a colon.
+		Output:   "Error: No such option: --nope Did you mean --name?\n",
+		Cmd:      "tool --nope",
+		WantSig:  UnknownFlag,
+		WantLine: "Error: No such option: --nope Did you mean --name?", WantOK: true,
+	}, { // Test 71: a rich front end draws the message in a box without the word Error.
+		Output:   "╭─ Error ─────────────────╮\n│ No such option: --nope  │\n╰─────────────────────────╯\n",
+		Cmd:      "tool --nope",
+		WantSig:  UnknownFlag,
+		WantLine: "│ No such option: --nope  │", WantOK: true,
+	}, { // Test 72: a capital sentence that names no option rejects none.
+		Output: "No such option exists for this account\n",
+		Cmd:    "tool plan",
+	}, { // Test 73: a menu choice that starts with no dash is not a flag.
+		Output: "No such option: 7\n",
+		Cmd:    "tool menu 7",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

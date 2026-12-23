@@ -178,8 +178,11 @@ var (
 		`|Cannot find (module|package) '`)
 	// reUnknownFlag matches the ways argument parsers reject a flag: Go's flag
 	// package, cobra, clap, argparse, click, getopt_long, miller, and yargs.
+	// Click 8 writes "No such option" with a capital, which counts only when an
+	// option follows it.
 	reUnknownFlag = regexp.MustCompile(`flag provided but not defined|unknown (shorthand )?flag` +
 		`|unexpected argument|unrecognized (option|arguments)|no such option` +
+		`|No such option:?\s+['"]?-` +
 		`|option "?-[\w-]+"? not recognized|^Unknown arguments?: `)
 	// reUnknownCommand matches a tool rejecting a subcommand.
 	reUnknownCommand = regexp.MustCompile(`(?i)no such command|unknown command` +

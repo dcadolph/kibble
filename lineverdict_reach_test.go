@@ -93,6 +93,14 @@ func TestClassifyNewlyReachedLines(t *testing.T) {
 		Output: "Poetry is not currently installed.\n",
 		Code:   1, WantStatus: StatusBlocked, WantReason: ReasonMissingDependency,
 		WantDetail: "reports something not installed",
+	}, { // Test 17: hatch rejecting a documented flag in the checkout is the line's own fault.
+		Cmd: "hatch build --nope",
+		Output: "Usage: hatch build [OPTIONS] [LOCATION]\nTry 'hatch build -h' for help.\n\n" +
+			"Error: No such option '--nope'\n",
+		Code: 2, OwnProject: true, WantStatus: StatusFail,
+	}, { // Test 18: hatch failing on what the checkout's project holds is the checkout's.
+		Cmd: "hatch build", Output: "Unable to determine which files to ship inside the wheel\n",
+		Code: 1, OwnProject: true, WantStatus: StatusBlocked, WantReason: ReasonCheckoutState,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

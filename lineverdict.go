@@ -418,7 +418,8 @@ const registeredNouns = "preset|profile|alias|plugin|group|context|workspace|pro
 var (
 	// reUsageError matches a tool rejecting the words of the command itself.
 	reUsageError = regexp.MustCompile(`(?i)\b(unexpected|unrecognized|unknown|invalid) ` +
-		`(argument|flag|option|subcommand|command)\b|flag provided but not defined`)
+		`(argument|flag|option|subcommand|command)\b|flag provided but not defined` +
+		`|no such option:?\s+['"]?-`)
 	// reAlreadyExists matches a scaffold command refusing because its target
 	// is already there.
 	reAlreadyExists = regexp.MustCompile(`(?i)already (initiali[sz]ed|exists?)`)
