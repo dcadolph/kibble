@@ -332,8 +332,10 @@ verdict claims the documented step works:
   reads the same way when the document wrote one of the two files and the repository
   already held the other. So does a documented tool saying the top of the checkout is not
   a repository of its own kind and naming its own init command, when no earlier line of
-  the document that passed made or cloned one. That line was not tested, and it is not
-  counted as passing. When a scaffold line such as `goreleaser init` is stopped this way,
+  the document that passed made or cloned one. So does a documented tool that fails on a
+  missing module only the checkout's own config needs: `mkdocs build` at the top of MkDocs'
+  checkout builds MkDocs' website, whose `mkdocs.yml` needs extensions your project does not.
+  That line was not tested, and it is not counted as passing. When a scaffold line such as `goreleaser init` is stopped this way,
   the same tool's later lines in that document read the checkout's project and not the
   one the document creates, so their failures and their documented nonzero exits read
   `checkout-state` as well. A usage error or a crash still stands.

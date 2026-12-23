@@ -1803,3 +1803,43 @@ func TestPlanUvBlocks(t *testing.T) {
 		t.Error("merge dropped the uv flag")
 	}
 }
+
+// TestBuildPlanClonedSelf checks that only the steps after a line cloning the
+// repository being checked are marked, and that merging keeps the mark.
+func TestBuildPlanClonedSelf(t *testing.T) {
+	t.Parallel()
+	const run = "```sh\nuv sync\n```\n\n"
+	tests := []struct {
+		Markdown   string
+		WantCloned []bool
+	}{{ // Test 0: A clone between two blocks marks the second.
+		Markdown:   run + "```sh\ngit clone https://github.com/a/repo\n```\n\n" + run,
+		WantCloned: []bool{false, true},
+	}, { // Test 1: A clone of another repository marks nothing.
+		Markdown:   "```sh\ngit clone https://github.com/a/other\n```\n\n" + run,
+		WantCloned: []bool{false},
+	}, { // Test 2: No clone.
+		Markdown: run, WantCloned: []bool{false},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			rec := testRecognizer()
+			rec.ClonesSelf = func(flat string) bool {
+				return strings.HasPrefix(flat, "git clone") && strings.HasSuffix(flat, "/repo")
+			}
+			merged := &Plan{}
+			merged.Merge("a.md", BuildPlan("repo", t.TempDir(), test.Markdown, []string{"uv"}, nil, nil, rec))
+			var got []bool
+			for _, s := range merged.Steps {
+				got = append(got, s.ClonedSelf)
+			}
+			if diff := cmp.Diff(test.WantCloned, got); diff != "" {
+				t.Errorf("cloned mismatch (-want +got):\n%s", diff)
+			}
+			if merged.Dir == "" {
+				t.Error("merged plan lost the checkout directory")
+			}
+		})
+	}
+}

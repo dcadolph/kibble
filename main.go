@@ -977,6 +977,9 @@ func repoName(path string) string {
 func installRecognizer(repo string, owned repoNames) *kplan.Recognizer {
 	return &kplan.Recognizer{
 		Clones: func(flat string) bool { return reGitClone.MatchString(flat) },
+		ClonesSelf: func(flat string) bool {
+			return reGitClone.MatchString(flat) && clonesItself(InstallStep{Repo: repo, Module: cloneTarget(flat)})
+		},
 		Installs: func(flat string) bool {
 			if reBrew.MatchString(flat) {
 				return true

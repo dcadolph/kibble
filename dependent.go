@@ -65,6 +65,8 @@ func resolveMissingBinaries(run *exampleRun, plan *kplan.Plan, have map[string]b
 // a failure after a scaffold line the checkout's own files stopped. So is
 // a documented tool saying the top of the checkout is not a repository of its
 // own kind, since it takes the document's earlier lines to see none made one.
+// So is a documented tool failing on a module that only the checkout's own
+// config needs.
 func resolveDependentFailures(run *exampleRun, plan *kplan.Plan) {
 	bins := map[string]bool{}
 	for _, b := range plan.Binaries {
@@ -158,6 +160,13 @@ func resolveDependentFailures(run *exampleRun, plan *kplan.Plan) {
 				l.Detail = fmt.Sprintf("ran at the top of the checkout, which %s reports is not a %s "+
 					"repository, and no line of this document that ran created one, so the claim was "+
 					"not tested as written: %s", bin, bin, l.Detail)
+				continue
+			}
+			if how := readsOwnConfig(run, plan, si, li, bins); how != "" {
+				l.Status = StatusBlocked
+				l.Reason = ReasonCheckoutState
+				l.Detail = fmt.Sprintf("%s, so the claim was not tested as written: %s", how, l.Detail)
+				prior[s.Doc] = append(prior[s.Doc], *l)
 				continue
 			}
 			if init := stoppedScaffold(l, prior[s.Doc], bins); init != "" {

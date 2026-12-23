@@ -69,6 +69,9 @@ type Plan struct {
 	// checkout is the reader's own input, such as the chart or the parameters
 	// file a flag example scans.
 	Roots []string `json:"roots,omitempty"`
+	// Dir is the checkout on the host, which no session changes. A failure
+	// that may come from the repository's own files is judged against it.
+	Dir string `json:"-"`
 }
 
 // PlanInstall is one documented install the session runs before replaying
@@ -139,6 +142,9 @@ type PlanStep struct {
 	// AssumesRepo marks a step of a fresh project whose document expects the
 	// reader's own repository, so the project starts as one.
 	AssumesRepo bool `json:"assumesRepo,omitempty"`
+	// ClonedSelf marks a step after a line of its document that clones this
+	// repository, so the checkout is the project the reader stands in.
+	ClonedSelf bool `json:"clonedSelf,omitempty"`
 	// ReadyLog is output that marks a background step ready.
 	ReadyLog string `json:"readyLog,omitempty"`
 }
@@ -218,6 +224,8 @@ type Recognizer struct {
 	// Clones reports whether a line clones a repository. A block containing
 	// one is a build recipe, not an example, so the whole block is dropped.
 	Clones func(flat string) bool
+	// ClonesSelf reports whether a line clones the repository being checked.
+	ClonesSelf func(flat string) bool
 	// Installs reports whether a line installs the documented tool. Such a
 	// line is skipped on its own; the rest of the block may still be examples.
 	Installs func(flat string) bool
@@ -235,6 +243,12 @@ func (r *Recognizer) clones(flat string) bool {
 	return r != nil && r.Clones != nil && r.Clones(flat)
 }
 
+// clonesSelf reports whether any line of a block clones the repository being
+// checked.
+func (r *Recognizer) clonesSelf(lines []string) bool {
+	return r != nil && r.ClonesSelf != nil && slices.ContainsFunc(lines, r.ClonesSelf)
+}
+
 func (r *Recognizer) installs(flat string) bool {
 	return r != nil && r.Installs != nil && r.Installs(flat)
 }
@@ -249,7 +263,8 @@ func (r *Recognizer) provides(flat string) string {
 
 func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanInstall, cfg *config.ExamplesConfig, rec *Recognizer) *Plan {
 	p := &Plan{Repo: repo, Installs: installs, Binaries: binaries,
-		NotFoundCodes: docblock.NotFoundCodes(markdown), RootGoFiles: rootGoFiles(dir), Roots: rootEntries(dir)}
+		NotFoundCodes: docblock.NotFoundCodes(markdown), RootGoFiles: rootGoFiles(dir), Roots: rootEntries(dir),
+		Dir: dir}
 	fresh := startsProject(markdown, rec)
 	tree, module := repoTree(dir), moduledPath(dir)
 	if fresh {
@@ -311,7 +326,12 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 			break
 		}
 	}
+	// cloned is how many steps came before the document cloned the repository.
+	cloned := -1
 	for _, block := range docblock.CodeBlocks(markdown) {
+		if cloned < 0 && rec.clonesSelf(block.Lines) {
+			cloned = len(p.Steps)
+		}
 		if path := fileTitle(block.Title); path != "" && !block.Span {
 			pl.addFileBlock(block, path)
 			continue
@@ -351,6 +371,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 		p.Steps[i].Fresh = fresh
 		p.Steps[i].AssumesRepo = pl.assumesRepo
 		p.Steps[i].Includes = includes
+		p.Steps[i].ClonedSelf = cloned >= 0 && i >= cloned
 	}
 	return p
 }
@@ -1122,6 +1143,9 @@ func (p *Plan) Merge(doc string, other *Plan) {
 	slices.Sort(p.NotFoundCodes)
 	p.RootGoFiles = mergeUnique(p.RootGoFiles, other.RootGoFiles)
 	p.Roots = mergeUnique(p.Roots, other.Roots)
+	if p.Dir == "" {
+		p.Dir = other.Dir
+	}
 	if p.Unrun = mergeUnique(p.Unrun, other.Unrun); len(p.Unrun) > maxUnrun {
 		p.Unrun = p.Unrun[:maxUnrun]
 	}
