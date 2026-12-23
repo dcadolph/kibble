@@ -926,8 +926,11 @@ func catTranscript(block docblock.Block) (string, []string, docblock.Block) {
 // addFileBlock plans a titled block as the document writing the file it names.
 // A path the checkout already holds is never written, since overwriting the
 // repository's own file would test kibble's copy rather than the project's.
+// Neither is a block holding an include directive, since the reader sees the
+// included text and kibble would write the directive: textual's worker guide
+// gives weather04.py as one --8<-- line, which Python then crashed on.
 func (pl *planner) addFileBlock(block docblock.Block, path string) {
-	if pl.tree[path] {
+	if pl.tree[path] || docblock.HasIncludeLine(block.Lines) {
 		return
 	}
 	lines := block.Lines

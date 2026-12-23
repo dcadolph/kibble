@@ -349,7 +349,8 @@ verdict claims the documented step works:
 - `BLOCKED` with the reason `unrendered-include` means a missing module, or a file no
   step creates, in a document that pulls code into its page through an include directive
   such as `{* path *}` or `--8<--`. The site renders those for the reader and kibble does
-  not, so the reader has what kibble lacked. Every other failure in such a document stands,
+  not, so the reader has what kibble lacked. A file block that holds such a directive is
+  never written. Every other failure in such a document stands,
   and the example result counts the documents that use includes.
 - A line that only opens an editor or file browser on one path or `.`, such as `code ./`,
   is skipped with the reason "opens an editor", and the rest of its block runs.

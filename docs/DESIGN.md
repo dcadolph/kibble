@@ -796,8 +796,10 @@ Some documents give their code through include directives the site renders, mkdo
 `{* path *}` or the snippets extension's `--8<--`. kibble does not render them, so a module
 or file such a document hands the reader is missing in the session. In such a document a
 missing-module failure, or a gap for a file no step creates, reads `BLOCKED` with the
-reason `unrendered-include`. The check is per document, and every other failure there
-convicts as usual. The example result counts the documents that give code this way, so
+reason `unrendered-include`. A titled file block that holds a directive line is never
+written, since the file would carry the directive and not the text the reader sees:
+textual's worker guide gives `weather04.py` that way. The check is per document, and every
+other failure there convicts as usual. The example result counts the documents that give code this way, so
 the gap in coverage is visible.
 
 ## Drift, in both directions

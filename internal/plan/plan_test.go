@@ -1270,6 +1270,15 @@ func TestPlanFile(t *testing.T) {
 		Markdown:  "```sh\n# run.sh\nuv sync\n```\n",
 		Tree:      []string{"run.sh"},
 		WantLines: nil,
+	}, { // Test 17: textual gives the file through a snippets include, so its reader lacks nothing.
+		Markdown: "```python title=\"weather04.py\" hl_lines=\"4\"\n--8<-- \"docs/weather04.py\"\n```\n\n" +
+			"```\nuv run weather04.py\n```\n",
+		WantLines: []string{"uv run weather04.py file= need=weather04.py line=6"},
+	}, { // Test 18: a file that only mentions the marker inside a line is written.
+		Markdown: "```python title=\"mark.py\"\nMARK = \"--8<--\"\n```\n",
+		WantLines: []string{
+			"cat > 'mark.py' <<'KIBBLE_FILE_END'\nMARK = \"--8<--\"\nKIBBLE_FILE_END file=mark.py need= line=2",
+		},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
