@@ -71,6 +71,9 @@ type InstallStep struct {
 	// emulate marks a release asset built only for amd64 that runs under
 	// emulation, because the container's architecture is another.
 	emulate bool
+	// restricted marks a clone whose document says, where it introduces the
+	// command, that access to the repository is limited.
+	restricted bool
 }
 
 // Extractor finds install steps in README markdown.
@@ -220,6 +223,7 @@ func extractorFor(owned repoNames, rc releaseContext) Extractor {
 				if block.Line > 0 {
 					s.Line = block.Line + i
 				}
+				s.restricted = s.Kind == "git-clone" && accessLimited(block, i)
 				switch {
 				case s.Kind == "git-clone" && block.Span && block.List != 0:
 					s.Block = listRecipe(blocks, bi)

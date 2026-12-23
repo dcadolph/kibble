@@ -138,14 +138,23 @@ func classify(step InstallStep, out string, dur time.Duration) Result {
 	return res
 }
 
-// convictBuild settles an install recipe that exited nonzero. Like a
+// convictBuild settles an install recipe that exited nonzero. A clone the
+// document says needs access is read before anything convicts.
+func convictBuild(res Result, step InstallStep, tail []string, code int) Result {
+	if refused, ok := refusedClone(res, step, tail); ok {
+		return refused
+	}
+	return convictOutput(res, step, tail, code)
+}
+
+// convictOutput settles an install recipe that exited nonzero. Like a
 // documented line, the exit alone proves only that the recipe stopped, so it
 // convicts when the output carries a signature from the evidence catalog and
 // is blocked otherwise. A recipe that stopped on a prompt or a terminal check
 // carries none. An exit code no document calls expected, such as 126 or a
 // death by signal, keeps the exit as the verdict, since kibble cannot tell a
 // real failure from a false one there.
-func convictBuild(res Result, step InstallStep, tail []string, code int) Result {
+func convictOutput(res Result, step InstallStep, tail []string, code int) Result {
 	cmd := strings.Join(append([]string{step.Raw}, step.Block...), "\n")
 	urls, hosts := evidence.Literals(cmd)
 	doc := evidence.Context{URLs: urls, Hosts: hosts, Code: code}
