@@ -74,6 +74,10 @@ type InstallStep struct {
 	// restricted marks a clone whose document says, where it introduces the
 	// command, that access to the repository is limited.
 	restricted bool
+	// section numbers the heading of its document the step appears under.
+	section int
+	// listed are the system package commands of the step's document.
+	listed []packageCommand
 }
 
 // Extractor finds install steps in README markdown.
@@ -223,6 +227,7 @@ func extractorFor(owned repoNames, rc releaseContext) Extractor {
 				if block.Line > 0 {
 					s.Line = block.Line + i
 				}
+				s.section = block.Section
 				s.restricted = s.Kind == "git-clone" && accessLimited(block, i)
 				switch {
 				case s.Kind == "git-clone" && block.Span && block.List != 0:
@@ -239,6 +244,7 @@ func extractorFor(owned repoNames, rc releaseContext) Extractor {
 				if !seen[key] {
 					seen[key] = true
 					s.loaderNote = loaderNoteOutside(markdown, s.Block)
+					s.section = block.Section
 					steps = append(steps, s)
 				}
 			}
@@ -249,6 +255,10 @@ func extractorFor(owned repoNames, rc releaseContext) Extractor {
 					steps = append(steps, s)
 				}
 			}
+		}
+		listed := packageCommands(blocks)
+		for i := range steps {
+			steps[i].listed = listed
 		}
 		// A tap documented anywhere in the document covers every brew step,
 		// since a reader adds it once and installs many formulas from it.

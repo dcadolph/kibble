@@ -138,13 +138,14 @@ func classify(step InstallStep, out string, dur time.Duration) Result {
 	return res
 }
 
-// convictBuild settles an install recipe that exited nonzero. A clone the
-// document says needs access is read before anything convicts.
+// convictBuild settles an install recipe that exited nonzero. Two failures
+// have an answer the document itself gives, a clone it says needs access and a
+// library it installs elsewhere, and both are read before anything convicts.
 func convictBuild(res Result, step InstallStep, tail []string, code int) Result {
 	if refused, ok := refusedClone(res, step, tail); ok {
 		return refused
 	}
-	return convictOutput(res, step, tail, code)
+	return listedLibrary(convictOutput(res, step, tail, code), step, tail)
 }
 
 // convictOutput settles an install recipe that exited nonzero. Like a
