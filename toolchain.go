@@ -276,23 +276,63 @@ var reRequiredCommand = regexp.MustCompile(
 // command list does.
 var reWithoutCommand = regexp.MustCompile(`(?i)--force.{0,40}\bwithout (crontab|cron)\b`)
 
+// imagePick is the container image chosen for a step or a session.
+type imagePick struct {
+	// Name is the image, empty when none can serve the step.
+	Name string
+	// Blocked says why no image can, and is empty otherwise.
+	Blocked string
+	// Note says why the image is older than the checkout alone would pick, and
+	// is empty otherwise.
+	Note string
+}
+
+// noted returns res with the pick's note after its detail. A run that never
+// reached a result has nothing for the note to explain.
+func (p imagePick) noted(res Result) Result {
+	if p.Note == "" || res.Status == StatusError {
+		return res
+	}
+	res.Detail = strings.TrimPrefix(res.Detail+"; "+p.Note, "; ")
+	return res
+}
+
 // pythonImage returns the image a Python step in the checkout at dir runs in.
 // A project that states an upper bound on Python, such as aider's
 // requires-python ">=3.10,<3.15", gets the newest image the bound allows,
 // since the default python:3 tag moves past a supported release and a reader
 // on a supported Python would install fine. With no bound it returns the
-// default image. When the stated range allows no Python 3 release at all,
-// image is empty and blocked says why.
-func pythonImage(dir string) (image, blocked string) {
-	def := toolchains["python"].Image
-	stated, maxMinor, bounded := statedPython(dir)
-	switch {
-	case !bounded:
-		return def, ""
-	case maxMinor < 0:
-		return "", fmt.Sprintf("the project states Python %s, which no Python 3 image satisfies", stated)
+// default image. When the stated range allows no Python 3 release at all, the
+// pick is blocked. published are the releases the step installs from PyPI,
+// whose ranges count beside the checkout's: the lowest upper bound wins, and
+// ranges with no release in common block the pick.
+func pythonImage(dir string, published ...publishedRelease) imagePick {
+	own := statedPython(dir)
+	if own.Bounded && own.Max < 0 {
+		return imagePick{Blocked: fmt.Sprintf(
+			"the project states Python %s, which no Python 3 image satisfies", own.Stated)}
 	}
-	return fmt.Sprintf("python:3.%d", maxMinor), ""
+	var stated []string
+	if own.Stated != "" {
+		stated = append(stated, "the project states Python "+own.Stated)
+	}
+	all, note := own, ""
+	for _, rel := range published {
+		r := readPythonRange(rel.Python)
+		stated = append(stated, fmt.Sprintf("%s %s on PyPI states Python %s", rel.Name, rel.Version, r.Stated))
+		all.Min = max(all.Min, r.Min)
+		if r.Bounded && (!all.Bounded || r.Max < all.Max) {
+			all.Max, all.Bounded = r.Max, true
+			note = fmt.Sprintf("ran on python:3.%d, the newest Python %s %s supports", r.Max, rel.Name, rel.Version)
+		}
+	}
+	switch {
+	case !all.Bounded:
+		return imagePick{Name: toolchains["python"].Image}
+	case len(published) > 0 && all.Max < all.Min:
+		return imagePick{Blocked: strings.Join(stated, " and ") + ", which no one Python 3 image satisfies"}
+	}
+	return imagePick{Name: fmt.Sprintf("python:3.%d", all.Max), Note: note}
 }
 
 var (
@@ -307,14 +347,32 @@ var (
 	rePythonSpec = regexp.MustCompile(`^(<=|<|==|~=|>=|>|!=)\s*(\d+)(?:\.(\d+|\*))?(?:\.(\d+|\*))?$`)
 )
 
-// statedPython returns the Python range a checkout states, the highest
-// Python 3 minor release it allows, and whether it states an upper bound at
-// all. The project's own metadata wins over prose: the root pyproject.toml,
-// then setup.cfg, then a README sentence naming a first and last release.
-// maxMinor is -1 when the bound excludes every Python 3 release.
-func statedPython(dir string) (stated string, maxMinor int, bounded bool) {
+// pythonRange is a stated range of Python 3 releases.
+type pythonRange struct {
+	// Stated is the range as written, empty when none is.
+	Stated string
+	// Min is the lowest Python 3 minor release allowed, 0 when unbounded.
+	Min int
+	// Max is the highest, meaningful only when Bounded. It is -1 when the
+	// range excludes every Python 3 release.
+	Max int
+	// Bounded reports whether the range has an upper bound.
+	Bounded bool
+}
+
+// readPythonRange reads a PEP 440 specifier list.
+func readPythonRange(spec string) pythonRange {
+	r := pythonRange{Stated: strings.TrimSpace(spec), Min: pythonLowerBound(spec)}
+	r.Max, r.Bounded = pythonUpperBound(spec)
+	return r
+}
+
+// statedPython returns the Python range a checkout states. The project's own
+// metadata wins over prose: the root pyproject.toml, then setup.cfg, then a
+// README sentence naming a first and last release.
+func statedPython(dir string) pythonRange {
 	if dir == "" {
-		return "", 0, false
+		return pythonRange{}
 	}
 	for _, src := range []struct {
 		file string
@@ -325,20 +383,39 @@ func statedPython(dir string) (stated string, maxMinor int, bounded bool) {
 			continue
 		}
 		if m := src.re.FindStringSubmatch(string(b)); m != nil {
-			spec := strings.TrimSpace(m[1])
-			maxMinor, bounded = pythonUpperBound(spec)
-			return spec, maxMinor, bounded
+			return readPythonRange(m[1])
 		}
 	}
 	text, _, err := readREADME(dir)
 	if err != nil {
-		return "", 0, false
+		return pythonRange{}
 	}
 	if m := reReadmePython.FindStringSubmatch(text); m != nil {
 		last, _ := strconv.Atoi(m[2])
-		return m[1] + " through 3." + m[2], last, true
+		return pythonRange{
+			Stated: m[1] + " through 3." + m[2], Min: pythonLowerBound(">=" + m[1]), Max: last, Bounded: true,
+		}
 	}
-	return "", 0, false
+	return pythonRange{}
+}
+
+// pythonLowerBound reads a PEP 440 specifier list and returns the lowest
+// Python 3 minor release it allows, 0 when it sets none.
+func pythonLowerBound(spec string) int {
+	low := 0
+	for _, part := range strings.Split(spec, ",") {
+		m := rePythonSpec.FindStringSubmatch(strings.TrimSpace(part))
+		if m == nil || m[2] != "3" {
+			continue
+		}
+		switch m[1] {
+		case ">=", ">", "~=", "==":
+			if minor, err := strconv.Atoi(m[3]); err == nil {
+				low = max(low, minor)
+			}
+		}
+	}
+	return low
 }
 
 // pythonUpperBound reads a PEP 440 specifier list and returns the highest

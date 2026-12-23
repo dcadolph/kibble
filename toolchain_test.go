@@ -232,12 +232,15 @@ func TestPythonImage(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			image, blocked := pythonImage(dir)
-			if diff := cmp.Diff(test.WantImage, image); diff != "" {
+			pick := pythonImage(dir)
+			if diff := cmp.Diff(test.WantImage, pick.Name); diff != "" {
 				t.Errorf("image mismatch (-want +got):\n%s", diff)
 			}
-			if got := blocked != ""; got != test.WantBlocked {
-				t.Errorf("blocked = %q, want blocked %v", blocked, test.WantBlocked)
+			if got := pick.Blocked != ""; got != test.WantBlocked {
+				t.Errorf("blocked = %q, want blocked %v", pick.Blocked, test.WantBlocked)
+			}
+			if pick.Note != "" {
+				t.Errorf("note = %q for a checkout with no published release", pick.Note)
 			}
 		})
 	}
@@ -253,12 +256,12 @@ func TestPythonStepImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &DockerRunner{Image: "golang:1"}
-	if image, _ := d.imageFor(InstallStep{Kind: "pip-install", dir: dir}); image != "python:3.14" {
-		t.Errorf("install image = %q, want python:3.14", image)
+	if pick := d.imageFor(t.Context(), InstallStep{Kind: "pip-install", dir: dir}); pick.Name != "python:3.14" {
+		t.Errorf("install image = %q, want python:3.14", pick.Name)
 	}
 	plan := &kplan.Plan{Installs: []kplan.PlanInstall{{Ecosystem: "python"}}}
-	if image, ok, _ := d.exampleImage(plan, dir); !ok || image != "python:3.14" {
-		t.Errorf("session image = %q ok=%v, want python:3.14", image, ok)
+	if pick, ok := d.exampleImage(t.Context(), plan, dir); !ok || pick.Name != "python:3.14" {
+		t.Errorf("session image = %q ok=%v, want python:3.14", pick.Name, ok)
 	}
 }
 
@@ -269,12 +272,13 @@ func TestSourceBuildImage(t *testing.T) {
 	t.Parallel()
 	d := &DockerRunner{Image: "golang:1.26"}
 	for _, kind := range []string{"source-build", "release-binary"} {
-		if image, _ := d.imageFor(InstallStep{Kind: kind, dir: t.TempDir()}); image != sourceBuildImage {
-			t.Errorf("%s image = %q, want %q", kind, image, sourceBuildImage)
+		pick := d.imageFor(t.Context(), InstallStep{Kind: kind, dir: t.TempDir()})
+		if pick.Name != sourceBuildImage {
+			t.Errorf("%s image = %q, want %q", kind, pick.Name, sourceBuildImage)
 		}
 	}
 	plan := &kplan.Plan{Installs: []kplan.PlanInstall{{Cmd: "wget x", Release: "https://x/tool.tar.xz"}}}
-	if image, ok, _ := d.exampleImage(plan, t.TempDir()); !ok || image != sourceBuildImage {
-		t.Errorf("release session image = %q ok=%v, want %q", image, ok, sourceBuildImage)
+	if pick, ok := d.exampleImage(t.Context(), plan, t.TempDir()); !ok || pick.Name != sourceBuildImage {
+		t.Errorf("release session image = %q ok=%v, want %q", pick.Name, ok, sourceBuildImage)
 	}
 }

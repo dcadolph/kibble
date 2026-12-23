@@ -853,8 +853,7 @@ func checkFreeSpace(ctx context.Context, r *DockerRunner, steps []InstallStep) e
 	if i < 0 {
 		return nil
 	}
-	img, _ := r.imageFor(steps[i])
-	free, err := sandbox.FreeBytes(ctx, img)
+	free, err := sandbox.FreeBytes(ctx, r.imageFor(ctx, steps[i]).Name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "kibble could not measure free space in Docker: %v\n", err)
 		return nil

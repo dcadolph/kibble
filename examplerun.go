@@ -117,18 +117,19 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 		res.Detail = detail
 		return res
 	}
-	image, ok, blocked := d.exampleImage(plan, step.dir)
+	pick, ok := d.exampleImage(ctx, plan, step.dir)
 	if !ok {
 		res.Status = StatusSkipped
 		res.Detail = "documented installs need more than one toolchain; no single image serves them"
 		return res
 	}
-	if blocked != "" {
+	if pick.Blocked != "" {
 		res.Status = StatusBlocked
 		res.Reason = ReasonMissingDependency
-		res.Detail = blocked
+		res.Detail = pick.Blocked
 		return res
 	}
+	image := pick.Name
 
 	script, wrapped := sessionScript(plan, int(d.Timeout.Seconds()), int(d.lineBudget().Seconds()))
 	ctx, cancel := context.WithTimeout(ctx, sessionBudget(plan, d.Timeout))
@@ -179,23 +180,24 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 	if image != d.Image {
 		res.Image = image
 	}
-	return res
+	return pick.noted(res)
 }
 
 // exampleImage returns the image an example session runs in. Every documented
 // install must be servable by one image, since the session is one shell: a
 // project installed with both cargo and npm names two toolchains and is
 // reported as a skip rather than run in an image missing one of them. A
-// Python session runs on the newest release the checkout at dir states it
-// supports, and blocked is set when that range allows no image.
-func (d *DockerRunner) exampleImage(plan *kplan.Plan, dir string) (image string, ok bool, blocked string) {
+// Python session runs on the newest release that the checkout at dir and the
+// published releases it installs all support, the same image the standalone
+// install runs in, so the install and the examples agree.
+func (d *DockerRunner) exampleImage(ctx context.Context, plan *kplan.Plan, dir string) (pick imagePick, ok bool) {
 	// A release archive unpacks with whatever its extension asks for, so the
 	// session runs where the standalone release step does.
 	if releaseAsset(plan) != "" && emulated(plan) {
-		return emulatedImage, true, ""
+		return imagePick{Name: emulatedImage}, true
 	}
 	if releaseAsset(plan) != "" || sourceBuilt(plan) {
-		return sourceBuildImage, true, ""
+		return imagePick{Name: sourceBuildImage}, true
 	}
 	eco := ""
 	for _, in := range plan.Installs {
@@ -203,15 +205,22 @@ func (d *DockerRunner) exampleImage(plan *kplan.Plan, dir string) (image string,
 			continue
 		}
 		if eco != "" && eco != in.Ecosystem {
-			return "", false, ""
+			return imagePick{}, false
 		}
 		eco = in.Ecosystem
 	}
 	if tc, known := toolchains[eco]; known && tc.Image != "" {
-		image, blocked = toolchainImage(tc, dir)
-		return image, true, blocked
+		var published []publishedRelease
+		if tc.Name == "python" {
+			cmds := make([]string, 0, len(plan.Installs))
+			for _, in := range plan.Installs {
+				cmds = append(cmds, in.Cmd)
+			}
+			published = d.publishedReleases(ctx, cmds...)
+		}
+		return toolchainImage(tc, dir, published...), true
 	}
-	return d.Image, true, ""
+	return imagePick{Name: d.Image}, true
 }
 
 // sessionBudget bounds the whole example session: each module build gets the
