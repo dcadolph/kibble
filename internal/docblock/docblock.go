@@ -37,6 +37,13 @@ type Block struct {
 	// where a tutorial names the file a block holds: "create a file named
 	// `app.py`" followed by the file's body.
 	Lead string
+	// Above is the text of the paragraph or list item directly above the
+	// block, with no other block between them, and for a span the text it
+	// sits in. It is empty when a heading or another block comes first.
+	Above string
+	// Section numbers the heading the block appears under, in document order
+	// from 1, and is 0 above the first. Two sections can share a heading's text.
+	Section int
 	// Span reports whether this is an inline span rather than a block.
 	Span bool
 	// Line is the 1-based README line the block's content starts on.
@@ -101,8 +108,8 @@ func CodeBlocks(markdown string) []Block {
 	src := stripFrontMatter([]byte(markdown))
 	doc := goldmark.New().Parser().Parse(text.NewReader(src))
 	var blocks []Block
-	var heading, intro, lead string
-	leadEnd := 0
+	var heading, intro, lead, above string
+	leadEnd, section := 0, 0
 	lists, depth, list, item := 0, 0, 0, 0
 	detailsSeen, detailsDepth, details := 0, 0, 0
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -141,19 +148,26 @@ func CodeBlocks(markdown string) []Block {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
+		if t, ok := n.(*ast.TextBlock); ok {
+			above = spanText(t, src)
+			return ast.WalkContinue, nil
+		}
 		if p, ok := n.(*ast.Paragraph); ok {
 			intro = spanText(p, src)
+			above = intro
 			lead, leadEnd = rawText(p, src), 0
 			if ls := p.Lines(); ls.Len() > 0 {
 				leadEnd = lineAt(src, ls.At(ls.Len()-1).Start)
 			}
 			return ast.WalkContinue, nil
 		}
-		b := Block{Heading: heading, Intro: intro, List: list, Item: item, Details: details}
+		b := Block{Heading: heading, Section: section, Intro: intro, Above: above,
+			List: list, Item: item, Details: details}
 		switch node := n.(type) {
 		case *ast.Heading:
 			heading = spanText(node, src)
-			intro, lead = "", ""
+			intro, lead, above = "", "", ""
+			section++
 			return ast.WalkContinue, nil
 		case *ast.FencedCodeBlock:
 			b.Lang = string(node.Language(src))
@@ -192,6 +206,9 @@ func CodeBlocks(markdown string) []Block {
 			b.Line = spanLine(node, src)
 		default:
 			return ast.WalkContinue, nil
+		}
+		if !b.Span {
+			above = ""
 		}
 		blocks = append(blocks, b)
 		return ast.WalkContinue, nil

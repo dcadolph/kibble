@@ -74,8 +74,8 @@ func TestSessionScriptSource(t *testing.T) {
 		t.Errorf("a session with no source build restores history:\n%s", s)
 	}
 	d := &DockerRunner{Image: "golang:1.26"}
-	if image, ok, _ := d.exampleImage(plan, t.TempDir()); !ok || image != sourceBuildImage {
-		t.Errorf("source session image = %q ok=%v, want %q", image, ok, sourceBuildImage)
+	if pick, ok := d.exampleImage(t.Context(), plan, t.TempDir()); !ok || pick.Name != sourceBuildImage {
+		t.Errorf("source session image = %q ok=%v, want %q", pick.Name, ok, sourceBuildImage)
 	}
 	if spec := sessionSpec(plan, t.TempDir()); spec.sub != gitTree.sub {
 		t.Errorf("source session tree = %+v, want the git history", spec)

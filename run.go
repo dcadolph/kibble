@@ -89,6 +89,11 @@ type DockerRunner struct {
 	// Fetch checks URLs for the brew formula verification. When nil, a
 	// default HTTP client is used.
 	Fetch Fetcher
+	// PyPI looks up the releases Python installs fetch. When nil, the public
+	// index is asked.
+	PyPI ReleaseFinder
+	// lookups remembers what PyPI answered during this run.
+	lookups releaseLookups
 	// BrewInstall runs documented brew installs for real instead of checking
 	// that the formula exists. Slower by minutes, and the only way a brew
 	// step earns the right to fail a build.
@@ -163,10 +168,11 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 	ctx, cancel := context.WithTimeout(ctx, d.Timeout+60*time.Second)
 	defer cancel()
 
-	image, blocked := d.imageFor(step)
-	if blocked != "" {
-		return Result{Step: step, Status: StatusBlocked, Reason: ReasonMissingDependency, Detail: blocked}
+	pick := d.imageFor(ctx, step)
+	if pick.Blocked != "" {
+		return Result{Step: step, Status: StatusBlocked, Reason: ReasonMissingDependency, Detail: pick.Blocked}
 	}
+	image := pick.Name
 	// An emulated run asked for its platform, so it is not the mismatch the
 	// warning is about.
 	if !step.emulate {
@@ -242,7 +248,7 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 			res.Detail = "clone uses git://, which GitHub turned off in 2022, so this fails for every reader"
 		}
 	}
-	return res
+	return pick.noted(res)
 }
 
 // reNewerToolchain matches a module requiring a newer Go than the image ships,
@@ -285,29 +291,30 @@ func sourceBlocked(dir string) string {
 // imageFor returns the container image a step runs in. A clone recipe runs in
 // the image that provides the toolchain its commands assume, so a Rust or Node
 // project builds with the tools its docs were written for. Everything else runs
-// in the configured default.
-func (d *DockerRunner) imageFor(step InstallStep) (image, blocked string) {
+// in the configured default. A Python package install also heeds the range the
+// published release states, since that release is what the reader gets.
+func (d *DockerRunner) imageFor(ctx context.Context, step InstallStep) imagePick {
 	if pk, ok := pkgKinds[step.Kind]; ok {
 		if tc, known := toolchains[pk.Ecosystem]; known && tc.Image != "" {
-			return toolchainImage(tc, step.dir)
+			return toolchainImage(tc, step.dir, d.publishedReleases(ctx, step.Raw)...)
 		}
-		return d.Image, ""
+		return imagePick{Name: d.Image}
 	}
 	// A release archive is unpacked with whatever its extension asks for, and
 	// the Go image has no xz, bzip2, or unzip, so a documented .tar.xz failed
 	// there for want of a tool every reader's machine has.
 	if step.Kind == "release-binary" && step.emulate {
-		return emulatedImage, ""
+		return imagePick{Name: emulatedImage}
 	}
 	if step.Kind == "source-build" || step.Kind == "release-binary" {
-		return sourceBuildImage, ""
+		return imagePick{Name: sourceBuildImage}
 	}
 	if step.Kind != "git-clone" {
-		return d.Image, ""
+		return imagePick{Name: d.Image}
 	}
 	tc, ok := detectToolchain(step.Block, step.dir)
 	if !ok || tc.Image == "" {
-		return d.Image, ""
+		return imagePick{Name: d.Image}
 	}
 	return toolchainImage(tc, step.dir)
 }
@@ -321,11 +328,11 @@ func warnArch(ctx context.Context, image string) {
 }
 
 // toolchainImage returns the image a toolchain's step runs in for the checkout
-// at dir. Only Python narrows it, to the newest release the project states it
-// supports, and blocked is set when the stated range allows no image at all.
-func toolchainImage(tc toolchain, dir string) (image, blocked string) {
+// at dir. Only Python narrows it, to the newest release that the project and
+// the published releases the step installs all support.
+func toolchainImage(tc toolchain, dir string, published ...publishedRelease) imagePick {
 	if tc.Name == "python" {
-		return pythonImage(dir)
+		return pythonImage(dir, published...)
 	}
-	return tc.Image, ""
+	return imagePick{Name: tc.Image}
 }

@@ -121,7 +121,7 @@ func TestClassifyExampleEmulated(t *testing.T) {
 		t.Errorf("emulated line verdicts mismatch (-want +got):\n%s", diff)
 	}
 	d := &DockerRunner{Image: "golang:1.26"}
-	if image, ok, _ := d.exampleImage(plan, t.TempDir()); !ok || image != emulatedImage {
-		t.Errorf("emulated session image = %q ok=%v, want %q", image, ok, emulatedImage)
+	if pick, ok := d.exampleImage(t.Context(), plan, t.TempDir()); !ok || pick.Name != emulatedImage {
+		t.Errorf("emulated session image = %q ok=%v, want %q", pick.Name, ok, emulatedImage)
 	}
 }
