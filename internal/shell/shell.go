@@ -311,6 +311,50 @@ func Writes(cmd string) []string {
 	return out
 }
 
+// HidesErrors reports whether a line sends any command's error output somewhere
+// a reader of the session would not see it: into a file, or into standard
+// output that itself goes to a file or another program. A line the parser cannot
+// read counts as hiding them, since nothing about it can be claimed.
+func HidesErrors(cmd string) bool {
+	parser := syntax.NewParser(syntax.KeepComments(false), syntax.Variant(syntax.LangBash))
+	file, err := parser.Parse(strings.NewReader(cmd), "")
+	if err != nil {
+		return true
+	}
+	hidden, joined, outMoved := false, false, false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.BinaryCmd:
+			outMoved = outMoved || n.Op == syntax.Pipe
+			hidden = hidden || n.Op == syntax.PipeAll
+		case *syntax.Redirect:
+			fd := "1"
+			if n.N != nil {
+				fd = n.N.Value
+			}
+			target, _ := wordText(n.Word)
+			switch n.Op {
+			case syntax.RdrAll, syntax.AppAll:
+				hidden = true
+			case syntax.DplOut:
+				switch {
+				case fd == "2" && target == "1":
+					joined = true
+				case fd == "2" && target != "2":
+					hidden = true
+				case n.N == nil && target != "1" && target != "2":
+					hidden = true
+				}
+			case syntax.RdrOut, syntax.AppOut, syntax.RdrClob:
+				hidden = hidden || fd == "2"
+				outMoved = outMoved || fd == "1"
+			}
+		}
+		return true
+	})
+	return hidden || joined && outMoved
+}
+
 // Operands returns every word of a line that is not a command name, so
 // a rule about a line's arguments never trips over the program itself. A
 // tool named `pattern` is the command in `pattern build` and a placeholder in

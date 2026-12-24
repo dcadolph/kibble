@@ -625,6 +625,23 @@ func Subject(sig Signature, line string) string {
 	return ""
 }
 
+// reRejectedCommand captures the subcommand a tool says it does not have, in
+// each wording reUnknownCommand matches.
+var reRejectedCommand = regexp.MustCompile("(?i)no such command:?\\s+['\"`]?([\\w.:-]*\\w)" +
+	"|unknown command:?\\s+['\"`]?([\\w.:-]*\\w)" +
+	"|['\"`]?([\\w.:-]*\\w)['\"`]? is not a [\\w.-]+ command" +
+	`|subcommand "([^"]+)" does not exist`)
+
+// RejectedCommand returns the subcommand an unknown-command line names, or
+// empty when it names none.
+func RejectedCommand(line string) string {
+	m := reRejectedCommand.FindStringSubmatch(line)
+	if m == nil {
+		return ""
+	}
+	return m[1] + m[2] + m[3] + m[4]
+}
+
 // nodePackage returns the package a Node module specifier names, or empty for
 // a path.
 func nodePackage(spec string) string {

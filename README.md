@@ -279,7 +279,9 @@ verdict claims the documented step works:
   reads `BLOCKED` with the reason `no-evidence`. Three cases keep the exit as the
   verdict, since there kibble cannot tell a real failure from a false one: output the
   step sent to a log, output past what the session keeps, and an exit code no document
-  calls expected, such as 126 or a death by signal.
+  calls expected, such as a death by signal or a 126 that printed something. A 126 that
+  printed nothing reads `BLOCKED` with the reason `no-output-nonzero`, unless the line
+  hides its own errors.
 - `SKIP` means kibble chose not to run the line, before running it, on evidence it
   holds: a placeholder to fill in, a block scoped to another platform, a command the
   shell reported missing. A machine-readable reason says which.
@@ -344,6 +346,11 @@ verdict claims the documented step works:
   project an unrun `uv init` makes, or a package an unrun `uv add` installs. The failure
   is that block not running. Only a failure whose evidence names something can tie to an
   unrun block, so any other failure after unrun blocks still stands.
+  The same reason covers a subcommand the page's own code defines, such as flask's
+  `@app.cli.command("create-user")`, since the reader puts that code in their app.
+- `BLOCKED` with the reason `no-install-route` means kibble built the tool from the checkout
+  while the docs install it from another repository, and that build rejected a subcommand or
+  flag. The detail names the repository the docs install from.
 - A document whose first runnable block creates a project, such as `uv init`,
   `go mod init`, `cargo new`, or `npm create`, runs in an empty directory instead of the
   checkout, as its reader would, with the tools still installed. Its results say

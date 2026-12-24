@@ -35,7 +35,19 @@ func IsRST(name string) bool {
 // exception is a block with no blank line after it, whose closing fence is
 // inserted and moves the lines after it down by one.
 func FromRST(src string) string {
-	r := rstDoc{lines: strings.Split(src, "\n")}
+	return fromRST(src, false)
+}
+
+// FromRSTWithLiterals is FromRST with every literal block kept. One with no
+// prompt becomes a fence in LiteralLang, for a caller that reads a page's code
+// and runs none of it.
+func FromRSTWithLiterals(src string) string {
+	return fromRST(src, true)
+}
+
+// fromRST rewrites a document for FromRST and FromRSTWithLiterals.
+func fromRST(src string, literals bool) string {
+	r := rstDoc{lines: strings.Split(src, "\n"), literals: literals}
 	r.out = make([]string, len(r.lines))
 	r.after = map[int]string{}
 	r.before = map[int]string{}
@@ -68,7 +80,13 @@ type rstDoc struct {
 	before map[int]string
 	// after holds a line inserted behind a source line.
 	after map[int]string
+	// literals keeps a literal block with no prompt as a fence of its own.
+	literals bool
 }
+
+// LiteralLang is the fence language FromRSTWithLiterals gives a literal block
+// that opens with no prompt.
+const LiteralLang = "rst-literal"
 
 // convert rewrites the construct starting at line i and returns the index of
 // the first line after it.
@@ -188,7 +206,10 @@ func (r *rstDoc) fence(start, first, end int, lang string, directive bool) {
 	if !directive {
 		head := strings.TrimSpace(r.lines[f])
 		if head != "$" && !strings.HasPrefix(head, "$ ") {
-			return
+			if !r.literals {
+				return
+			}
+			lang = LiteralLang
 		}
 	}
 	ci := -1

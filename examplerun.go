@@ -218,7 +218,7 @@ func (d *DockerRunner) exampleImage(ctx context.Context, plan *kplan.Plan, dir s
 			}
 			published = d.publishedReleases(ctx, cmds...)
 		}
-		return toolchainImage(tc, dir, published...), true
+		return d.toolchainImage(ctx, tc, dir, published...), true
 	}
 	return imagePick{Name: d.Image}, true
 }

@@ -253,6 +253,12 @@ pinned one or the newest. The lower of the two bounds picks the image for the in
 for the examples that run on it, and the detail says when the release's bound did. Two
 ranges with no Python in common block the step, with both ranges in the detail.
 
+A bound can name an image that does not exist, as `<3.20` does before that Python is out.
+When the registry says it has no such tag, the step runs on `python:3` as long as the Python
+in that image is inside the stated range. Outside it, as with a bound older than any image,
+the step is `BLOCKED` with the reason `missing-dependency`. Only the registry's answer that
+the tag is missing counts. One that is down or rate limiting leaves the step an `ERROR`.
+
 Some lines get no lookup, because the newest release says nothing of what they install: a
 path, a URL, a git source, another index, a wildcard, an upper bound, `--pre`, and a line
 that picks its own Python. A lookup that fails, or a release that states no range, leaves
@@ -327,7 +333,11 @@ and a new one needs a case of its own before it goes in. Without a match the lin
 Where a signature cannot separate a real failure from a false one, the line stays
 `FAIL`. That rule keeps three cases on the exit code alone: output kibble never saw
 because the step sent it to a log, output past what the session keeps, and an exit
-code no document calls expected, such as 126 or a death by signal. A fault signal
+code no document calls expected, such as a death by signal or a 126 that printed
+something. A 126 that printed nothing is `BLOCKED` with the reason `no-output-nonzero`:
+a shell that cannot run a command says so, so the program chose that code and gave no
+reason. It still fails when the line hides its own errors, as with `2>/dev/null`, since
+the shell's reason may be what was hidden. A fault signal
 (SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE) reads as a crash. A scoreboard of hand-judged
 verdicts gates every change to the catalog: a change ships only if it loses no real
 failure.
@@ -660,6 +670,20 @@ section alone still meets the error. Names are compared without a leading `lib`,
 `-dev` or `-devel`, and version digits, so `libclang-dev` provides `libclang`. Every library
 the output names must be installed by the page. One it never mentions leaves the verdict as it
 was, and so does a recipe that ran the package command itself and failed anyway.
+
+A tool can reject a subcommand for three reasons that are not the document's error, and each
+needs its own proof. A framework's tool takes commands from the reader's app: flask's guide
+shows `@app.cli.command("create-user")` and then runs `flask create-user admin`. That line is
+`BLOCKED` with the reason `depends-on-unrun` when an earlier code block of the same document
+passes the rejected name, as a whole string, to a call, and that block or an earlier one
+imports the tool. A tool that says it could not import the app the line names has none of
+that app's commands, so the line is `BLOCKED` with the reason `missing-fixture`, unless the
+document itself wrote the app. And a session can run a different program than the document
+installs: infracost's README installs infracost/cli, whose commands the infracost/infracost
+checkout does not have. When the session's tool was built from the checkout and the document
+installs from another GitHub repository, of the same owner or named for the tool, a rejected
+subcommand or flag is `BLOCKED` with the reason `no-install-route`. Without an origin to
+compare, or when the document installs from the checkout's own repository, the `FAIL` stands.
 
 Check mode is documented behavior. A subcommand such as `check`, `lint`, or `audit`
 exits nonzero when it finds something, and so does a documented tool given a flag that

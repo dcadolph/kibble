@@ -94,6 +94,11 @@ type DockerRunner struct {
 	PyPI ReleaseFinder
 	// lookups remembers what PyPI answered during this run.
 	lookups releaseLookups
+	// Pythons reads which Python an image holds. When nil, the container
+	// client is asked.
+	Pythons PythonReader
+	// images remembers what was read of each Python image during this run.
+	images pythonImages
 	// BrewInstall runs documented brew installs for real instead of checking
 	// that the formula exists. Slower by minutes, and the only way a brew
 	// step earns the right to fail a build.
@@ -296,7 +301,7 @@ func sourceBlocked(dir string) string {
 func (d *DockerRunner) imageFor(ctx context.Context, step InstallStep) imagePick {
 	if pk, ok := pkgKinds[step.Kind]; ok {
 		if tc, known := toolchains[pk.Ecosystem]; known && tc.Image != "" {
-			return toolchainImage(tc, step.dir, d.publishedReleases(ctx, step.Raw)...)
+			return d.toolchainImage(ctx, tc, step.dir, d.publishedReleases(ctx, step.Raw)...)
 		}
 		return imagePick{Name: d.Image}
 	}
@@ -316,7 +321,7 @@ func (d *DockerRunner) imageFor(ctx context.Context, step InstallStep) imagePick
 	if !ok || tc.Image == "" {
 		return imagePick{Name: d.Image}
 	}
-	return toolchainImage(tc, step.dir)
+	return d.toolchainImage(ctx, tc, step.dir)
 }
 
 // warnArch prints the sandbox's warning for an image built for another
@@ -330,9 +335,10 @@ func warnArch(ctx context.Context, image string) {
 // toolchainImage returns the image a toolchain's step runs in for the checkout
 // at dir. Only Python narrows it, to the newest release that the project and
 // the published releases the step installs all support.
-func toolchainImage(tc toolchain, dir string, published ...publishedRelease) imagePick {
+func (d *DockerRunner) toolchainImage(ctx context.Context, tc toolchain, dir string,
+	published ...publishedRelease) imagePick {
 	if tc.Name == "python" {
-		return pythonImage(dir, published...)
+		return d.availablePython(ctx, dir, published...)
 	}
 	return imagePick{Name: tc.Image}
 }

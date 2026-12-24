@@ -845,7 +845,8 @@ func hasRunnable(steps []InstallStep) bool {
 // checkFreeSpace returns an error when Docker has less free space than a run
 // needs. Out of space, installs fail with errors that read like the
 // document's fault. The space is measured in the image the first runnable
-// step uses, which that step pulls anyway. A measurement that cannot be taken
+// step uses, which that step pulls anyway, and is not measured when no image
+// can serve that step. A measurement that cannot be taken
 // is printed as a warning and the run goes on, since each step then reports
 // Docker's own error on its row.
 func checkFreeSpace(ctx context.Context, r *DockerRunner, steps []InstallStep) error {
@@ -853,7 +854,11 @@ func checkFreeSpace(ctx context.Context, r *DockerRunner, steps []InstallStep) e
 	if i < 0 {
 		return nil
 	}
-	free, err := sandbox.FreeBytes(ctx, r.imageFor(ctx, steps[i]).Name)
+	pick := r.imageFor(ctx, steps[i])
+	if pick.Blocked != "" {
+		return nil
+	}
+	free, err := sandbox.FreeBytes(ctx, pick.Name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "kibble could not measure free space in Docker: %v\n", err)
 		return nil

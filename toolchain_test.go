@@ -255,7 +255,7 @@ func TestPythonStepImage(t *testing.T) {
 		[]byte("requires-python = \">=3.10,<3.15\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := &DockerRunner{Image: "golang:1"}
+	d := &DockerRunner{Image: "golang:1", Pythons: testPythons(14, 14)}
 	if pick := d.imageFor(t.Context(), InstallStep{Kind: "pip-install", dir: dir}); pick.Name != "python:3.14" {
 		t.Errorf("install image = %q, want python:3.14", pick.Name)
 	}

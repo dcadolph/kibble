@@ -10,8 +10,8 @@ import (
 // TestSilentNonzeroIsBlocked pins where silence stops being an excuse. A
 // command that exits nonzero and prints nothing has told the reader nothing,
 // so the document is neither proven nor broken. The exception is the set of
-// codes that are evidence on their own: a timeout, a shell that could not run
-// the command, and a death by signal all say what happened without printing.
+// codes that are evidence on their own: a timeout and a death by signal say
+// what happened without printing.
 func TestSilentNonzeroIsBlocked(t *testing.T) {
 	t.Parallel()
 
@@ -33,8 +33,9 @@ func TestSilentNonzeroIsBlocked(t *testing.T) {
 		Name: "segfault", Code: 139, WantStatus: StatusFail,
 	}, { // Test 4: an abort likewise.
 		Name: "abort", Code: 134, WantStatus: StatusFail,
-	}, { // Test 5: 126 is the shell saying it could not execute the command.
-		Name: "cannot-execute", Code: 126, WantStatus: StatusFail,
+	}, { // Test 5: a shell that cannot execute a command prints why, so a
+		// silent 126 is the program's own.
+		Name: "silent-126", Code: 126, WantStatus: StatusBlocked,
 	}, { // Test 6: a wrapped 124 is the timeout kibble imposed, not silence.
 		Name: "timeout", Code: 124, Wrapped: true, WantStatus: StatusTimeout,
 	}, { // Test 7: a line whose step redirected output to a log is not quiet,
@@ -51,6 +52,60 @@ func TestSilentNonzeroIsBlocked(t *testing.T) {
 				test.Wrapped, nil, lineTimeout)
 			if lr.Status != test.WantStatus {
 				t.Errorf("status = %s, want %s (detail %q)", lr.Status, test.WantStatus, lr.Detail)
+			}
+		})
+	}
+}
+
+// TestSilentCannotExecute pins the one case where a 126 settles nothing. A shell
+// that cannot run a command prints why, so the exit is excused only when kibble
+// would have seen that reason and nothing was printed.
+func TestSilentCannotExecute(t *testing.T) {
+	t.Parallel()
+
+	const detail = "exited 126 without output, and a shell that cannot run a command says so, " +
+		"so the program chose this code and gave no reason"
+	tests := []struct {
+		Cmd        string
+		WantDetail string
+		WantReason Reason
+		WantStatus Status
+		In         lineOutcome
+		NonzeroOK  bool
+	}{{ // Test 0: asdf exits 126 with no message when no shim names the command.
+		Cmd: "asdf env node", In: lineOutcome{code: 126},
+		WantStatus: StatusBlocked, WantReason: ReasonNoOutputNonzero, WantDetail: detail,
+	}, { // Test 1: color codes alone are not output.
+		Cmd: "asdf env node", In: lineOutcome{code: 126, output: "\x1b[31m\x1b[0m \n"},
+		WantStatus: StatusBlocked, WantReason: ReasonNoOutputNonzero, WantDetail: detail,
+	}, { // Test 2: the shell gave its reason.
+		Cmd:        "./install.sh",
+		In:         lineOutcome{code: 126, output: "bash: ./install.sh: Permission denied"},
+		WantStatus: StatusFail,
+	}, { // Test 3: the line hid whatever the shell said.
+		Cmd: "./install.sh 2>/dev/null", In: lineOutcome{code: 126}, WantStatus: StatusFail,
+	}, { // Test 4: the step's output went to a log.
+		Cmd: "./install.sh", In: lineOutcome{code: 126, logged: true}, WantStatus: StatusFail,
+	}, { // Test 5: the session cut the output short.
+		Cmd: "./install.sh", In: lineOutcome{code: 126, truncated: true}, WantStatus: StatusFail,
+	}, { // Test 6: a silent segfault is still evidence.
+		Cmd: "asdf env node", In: lineOutcome{code: 139}, WantStatus: StatusFail,
+	}, { // Test 7: a document that blesses nonzero exits cannot make a 126 pass.
+		Cmd: "asdf env node", In: lineOutcome{code: 126}, NonzeroOK: true,
+		WantStatus: StatusBlocked, WantReason: ReasonNoOutputNonzero, WantDetail: detail,
+	}}
+
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			lr := classifyLineResult(lineResult{Cmd: test.Cmd},
+				kplan.PlanLine{NonzeroOK: test.NonzeroOK}, test.In, false, nil, lineTimeout)
+			if lr.Status != test.WantStatus || lr.Reason != test.WantReason {
+				t.Errorf("got %s %q, want %s %q (detail %q)",
+					lr.Status, lr.Reason, test.WantStatus, test.WantReason, lr.Detail)
+			}
+			if test.WantDetail != "" && lr.Detail != test.WantDetail {
+				t.Errorf("detail = %q, want %q", lr.Detail, test.WantDetail)
 			}
 		})
 	}

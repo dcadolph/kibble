@@ -455,3 +455,16 @@ func readDoc(dir, rel string) (string, error) {
 	}
 	return string(body), nil
 }
+
+// readDocCode is readDoc for reading a page's code rather than running it. It
+// keeps the reStructuredText literal blocks readDoc leaves out.
+func readDocCode(dir, rel string) (string, error) {
+	if !docblock.IsRST(rel) {
+		return readDoc(dir, rel)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, rel))
+	if err != nil {
+		return "", err
+	}
+	return docblock.FromRSTWithLiterals(string(body)), nil
+}
