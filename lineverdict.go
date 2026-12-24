@@ -223,13 +223,18 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		// tool returning 2 for "an error occurred" while printing nothing has
 		// told the reader nothing, and calling the document broken on that
 		// asserts more than the run established. The codes this excludes are
-		// the ones that are evidence on their own: a timeout, a shell that
-		// could not execute the command, and a death by signal all say what
-		// happened without needing to print it.
+		// the ones that are evidence on their own: a timeout and a death by
+		// signal say what happened without needing to print it. A silent 126
+		// has its own case below.
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonNoOutputNonzero
 		lr.Detail = fmt.Sprintf("exited %d without output, which settles nothing: "+
 			"a search does that on no match and a broken command does it too", o.code)
+	case silentCannotExecute(lr.Cmd, o):
+		lr.Status = StatusBlocked
+		lr.Reason = ReasonNoOutputNonzero
+		lr.Detail = "exited 126 without output, and a shell that cannot run a command says so, " +
+			"so the program chose this code and gave no reason"
 	case reUnresolvedRef.MatchString(o.output):
 		// Neither a pass nor a break. The install machinery worked and told
 		// kibble the ref is absent, which settles nothing about whether the
@@ -359,13 +364,25 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 	return lr
 }
 
+// silentCannotExecute reports whether a line exited 126 and said nothing where
+// kibble would have seen it. A shell that cannot run a command prints why, such
+// as "Permission denied", so a silent 126 came from the program itself, as asdf
+// does for a command no installed version provides. A line whose output went to
+// a log, ran past what the session keeps, or hid its own errors may have had
+// the shell's reason and lost it, so its exit code stands.
+func silentCannotExecute(cmd string, o lineOutcome) bool {
+	return o.code == 126 && !o.logged && !o.truncated &&
+		strings.TrimSpace(o.output) == "" && !shell.HidesErrors(cmd)
+}
+
 // convictOrBlock settles a nonzero exit no rule above explained. The exit
 // alone proves only that the line stopped, so it convicts when the output
 // carries a signature from the evidence catalog and is blocked otherwise.
 // Three cases keep the exit as the verdict, since kibble cannot tell a real
 // failure from a false one there: output kibble never saw because the step
 // sent it to a log, output the session cut short, and an exit code no
-// document calls expected, such as 126 or a death by signal.
+// document calls expected, such as a 126 that printed its reason or a death by
+// signal.
 func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
 	sig, line, ok := findSignature(lr.Cmd, o)
 	if !ok {

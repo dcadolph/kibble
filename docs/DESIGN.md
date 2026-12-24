@@ -333,7 +333,11 @@ and a new one needs a case of its own before it goes in. Without a match the lin
 Where a signature cannot separate a real failure from a false one, the line stays
 `FAIL`. That rule keeps three cases on the exit code alone: output kibble never saw
 because the step sent it to a log, output past what the session keeps, and an exit
-code no document calls expected, such as 126 or a death by signal. A fault signal
+code no document calls expected, such as a death by signal or a 126 that printed
+something. A 126 that printed nothing is `BLOCKED` with the reason `no-output-nonzero`:
+a shell that cannot run a command says so, so the program chose that code and gave no
+reason. It still fails when the line hides its own errors, as with `2>/dev/null`, since
+the shell's reason may be what was hidden. A fault signal
 (SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE) reads as a crash. A scoreboard of hand-judged
 verdicts gates every change to the catalog: a change ships only if it loses no real
 failure.
