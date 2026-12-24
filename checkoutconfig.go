@@ -85,12 +85,18 @@ func configNames(tool string) []string {
 	return out
 }
 
-// documentWrites returns the files at the top of the checkout that earlier
-// lines of the same document wrote, and whether anything those lines wrote
-// names the module. Only a line that passed counts, since no other is known to
-// have written its file.
-func documentWrites(run *exampleRun, plan *kplan.Plan, step, line int, module string) (map[string]bool, bool) {
-	wrote := map[string]bool{}
+// documentWrite is one line of a document that wrote files.
+type documentWrite struct {
+	// Cmd is the line in full, with the body of any file it writes.
+	Cmd string
+	// Files are the absolute paths it wrote.
+	Files []string
+}
+
+// writtenBefore returns what earlier lines of the same document wrote. Only a
+// line that passed counts, since no other is known to have written its file.
+func writtenBefore(run *exampleRun, plan *kplan.Plan, step, line int) []documentWrite {
+	var out []documentWrite
 	for si := 0; si <= step; si++ {
 		if run.Steps[si].Doc != run.Steps[step].Doc {
 			continue
@@ -114,16 +120,30 @@ func documentWrites(run *exampleRun, plan *kplan.Plan, step, line int, module st
 			if len(files) == 0 {
 				continue
 			}
-			if namesModule(full.Cmd, module) {
-				return wrote, true
-			}
-			for _, f := range files {
+			for i, f := range files {
 				if !path.IsAbs(f) {
 					f = path.Join(l.cwd, f)
 				}
-				if dir, name := path.Split(path.Clean(f)); path.Clean(dir) == sessionRepoDir {
-					wrote[name] = true
-				}
+				files[i] = path.Clean(f)
+			}
+			out = append(out, documentWrite{Cmd: full.Cmd, Files: files})
+		}
+	}
+	return out
+}
+
+// documentWrites returns the files at the top of the checkout that earlier
+// lines of the same document wrote, and whether anything those lines wrote
+// names the module.
+func documentWrites(run *exampleRun, plan *kplan.Plan, step, line int, module string) (map[string]bool, bool) {
+	wrote := map[string]bool{}
+	for _, w := range writtenBefore(run, plan, step, line) {
+		if namesModule(w.Cmd, module) {
+			return wrote, true
+		}
+		for _, f := range w.Files {
+			if dir, name := path.Split(f); path.Clean(dir) == sessionRepoDir {
+				wrote[name] = true
 			}
 		}
 	}
@@ -166,13 +186,20 @@ func withoutCommentLines(name, body string) string {
 	}), "\n")
 }
 
+// moduleImports returns what matches a Python and a JavaScript import of a
+// module, its submodules included.
+func moduleImports(module string) (python, node *regexp.Regexp) {
+	name := regexp.QuoteMeta(module)
+	python = regexp.MustCompile(`(?m)^\s*(?:from\s+` + name + `(?:\.[\w.]+)?\s+import\b|` +
+		`import\s+(?:[^#\n]*,\s*)?` + name + `(?:[.,;\s]|$))`)
+	node = regexp.MustCompile(`(?:\brequire\s*\(|\bfrom|\bimport\s*\(?)\s*['"]` + name + `(?:/[^'"\n]*)?['"]`)
+	return python, node
+}
+
 // importsModule reports whether any script the checkout tracks, other than the
 // tool's config files at its top, imports or requires a module.
 func importsModule(dir string, kept trackedSet, configs []string, module string) bool {
-	name := regexp.QuoteMeta(module)
-	python := regexp.MustCompile(`(?m)^\s*(?:from\s+` + name + `(?:\.[\w.]+)?\s+import\b|` +
-		`import\s+(?:[^#\n]*,\s*)?` + name + `(?:[.,;\s]|$))`)
-	node := regexp.MustCompile(`(?:\brequire\s*\(|\bfrom|\bimport\s*\(?)\s*['"]` + name + `(?:/[^'"\n]*)?['"]`)
+	python, node := moduleImports(module)
 	for f := range kept.files {
 		ext := strings.ToLower(path.Ext(f))
 		if !scriptExtensions[ext] || slices.Contains(configs, f) {

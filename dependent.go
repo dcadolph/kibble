@@ -222,6 +222,10 @@ func resolveDependentFailures(run *exampleRun, plan *kplan.Plan) {
 				l.Reason = ReasonDependsOnSkipped
 				l.Detail = fmt.Sprintf("could not resolve host %s, which `%s` also named and did not pass",
 					host, earlier)
+			} else if reason, how := excusedCommand(run, plan, si, li, bins); how != "" {
+				l.Status = StatusBlocked
+				l.Reason = reason
+				l.Detail = how + ": " + l.Detail
 			}
 			prior[s.Doc] = append(prior[s.Doc], *l)
 		}
