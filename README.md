@@ -344,6 +344,11 @@ verdict claims the documented step works:
   project an unrun `uv init` makes, or a package an unrun `uv add` installs. The failure
   is that block not running. Only a failure whose evidence names something can tie to an
   unrun block, so any other failure after unrun blocks still stands.
+  The same reason covers a subcommand the page's own code defines, such as flask's
+  `@app.cli.command("create-user")`, since the reader puts that code in their app.
+- `BLOCKED` with the reason `no-install-route` means kibble built the tool from the checkout
+  while the docs install it from another repository, and that build rejected a subcommand or
+  flag. The detail names the repository the docs install from.
 - A document whose first runnable block creates a project, such as `uv init`,
   `go mod init`, `cargo new`, or `npm create`, runs in an empty directory instead of the
   checkout, as its reader would, with the tools still installed. Its results say
