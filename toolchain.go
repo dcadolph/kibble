@@ -297,6 +297,27 @@ func (p imagePick) noted(res Result) Result {
 	return res
 }
 
+// supportedPython returns the Python range the checkout at dir and the
+// published releases a step installs share, what each of them states, and why
+// a published release narrows the pick, empty when none does.
+func supportedPython(dir string, published ...publishedRelease) (all pythonRange, stated, note string) {
+	all = statedPython(dir)
+	var says []string
+	if all.Stated != "" {
+		says = append(says, "the project states Python "+all.Stated)
+	}
+	for _, rel := range published {
+		r := readPythonRange(rel.Python)
+		says = append(says, fmt.Sprintf("%s %s on PyPI states Python %s", rel.Name, rel.Version, r.Stated))
+		all.Min = max(all.Min, r.Min)
+		if r.Bounded && (!all.Bounded || r.Max < all.Max) {
+			all.Max, all.Bounded = r.Max, true
+			note = fmt.Sprintf("ran on python:3.%d, the newest Python %s %s supports", r.Max, rel.Name, rel.Version)
+		}
+	}
+	return all, strings.Join(says, " and "), note
+}
+
 // pythonImage returns the image a Python step in the checkout at dir runs in.
 // A project that states an upper bound on Python, such as aider's
 // requires-python ">=3.10,<3.15", gets the newest image the bound allows,
@@ -307,30 +328,16 @@ func (p imagePick) noted(res Result) Result {
 // whose ranges count beside the checkout's: the lowest upper bound wins, and
 // ranges with no release in common block the pick.
 func pythonImage(dir string, published ...publishedRelease) imagePick {
-	own := statedPython(dir)
-	if own.Bounded && own.Max < 0 {
+	if own := statedPython(dir); own.Bounded && own.Max < 0 {
 		return imagePick{Blocked: fmt.Sprintf(
 			"the project states Python %s, which no Python 3 image satisfies", own.Stated)}
 	}
-	var stated []string
-	if own.Stated != "" {
-		stated = append(stated, "the project states Python "+own.Stated)
-	}
-	all, note := own, ""
-	for _, rel := range published {
-		r := readPythonRange(rel.Python)
-		stated = append(stated, fmt.Sprintf("%s %s on PyPI states Python %s", rel.Name, rel.Version, r.Stated))
-		all.Min = max(all.Min, r.Min)
-		if r.Bounded && (!all.Bounded || r.Max < all.Max) {
-			all.Max, all.Bounded = r.Max, true
-			note = fmt.Sprintf("ran on python:3.%d, the newest Python %s %s supports", r.Max, rel.Name, rel.Version)
-		}
-	}
+	all, stated, note := supportedPython(dir, published...)
 	switch {
 	case !all.Bounded:
 		return imagePick{Name: toolchains["python"].Image}
 	case len(published) > 0 && all.Max < all.Min:
-		return imagePick{Blocked: strings.Join(stated, " and ") + ", which no one Python 3 image satisfies"}
+		return imagePick{Blocked: stated + ", which no one Python 3 image satisfies"}
 	}
 	return imagePick{Name: fmt.Sprintf("python:3.%d", all.Max), Note: note}
 }

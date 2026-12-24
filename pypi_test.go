@@ -115,7 +115,7 @@ func TestPublishedPythonBound(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			index := &testIndex{ranges: test.Ranges}
-			d := &DockerRunner{Image: "golang:1", PyPI: index}
+			d := &DockerRunner{Image: "golang:1", PyPI: index, Pythons: testPythons(14, 10, 11, 12, 13, 14)}
 			dir := newPythonCheckout(t, test.Checkout)
 			want := imagePick{Name: test.WantImage, Blocked: test.WantBlocked, Note: test.WantNote}
 			step := InstallStep{Kind: test.Kind, Raw: test.Raw, dir: dir}
