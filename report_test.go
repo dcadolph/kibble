@@ -16,12 +16,13 @@ import (
 func TestVerdictLine(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		Fail  int
-		Gap   int
-		Other int
-		Want  string
+		Fail    int
+		Gap     int
+		Other   int
+		Skipped int
+		Want    string
 	}{{ // Test 0: everything ran and worked.
-		Want: "VERIFIED",
+		Want: "VERIFIED  every documented line ran and worked",
 	}, { // Test 1: a documented line broke.
 		Fail: 1, Want: "FAILED",
 	}, { // Test 2: nothing broke, but a gap went unsettled.
@@ -30,11 +31,15 @@ func TestVerdictLine(t *testing.T) {
 		Other: 2, Want: "INCOMPLETE",
 	}, { // Test 4: a failure outranks a gap, since it is the stronger claim.
 		Fail: 1, Gap: 3, Want: "FAILED",
+	}, { // Test 5: a skipped line never ran, so the claim leaves it out.
+		Skipped: 2, Want: "VERIFIED  every line kibble ran worked, and 2 documented lines were skipped",
+	}, { // Test 6: one skipped line.
+		Skipped: 1, Want: "VERIFIED  every line kibble ran worked, and 1 documented line was skipped",
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			got := verdictLine(palette{}, test.Fail, test.Gap, test.Other)
+			got := verdictLine(palette{}, test.Fail, test.Gap, test.Other, test.Skipped)
 			if !strings.HasPrefix(got, test.Want) {
 				t.Errorf("verdict = %q, want it to start with %q", got, test.Want)
 			}
