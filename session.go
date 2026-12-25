@@ -208,12 +208,13 @@ printf '\nKIBBLE-PKGS CODE=%%d\n' "$?"
 		b.WriteString(historyRestore)
 	}
 	if len(plan.Installs) > 0 {
-		b.WriteString("compgen -c | sort -u > /tmp/kibble-had\n")
+		b.WriteString(programsNow + " > /tmp/kibble-had\n")
 	}
 	for _, in := range plan.Installs {
 		if in.Bootstrap != "" && (!plan.Uv || in.Bootstrap != uvInstall) {
 			// What kibble brings to run the install is not the document's.
-			fmt.Fprintf(&b, "%s >/dev/null 2>&1 || true\ncompgen -c | sort -u -o /tmp/kibble-had /tmp/kibble-had -\n", in.Bootstrap)
+			fmt.Fprintf(&b, "%s >/dev/null 2>&1 || true\n%s | sort -u -o /tmp/kibble-had /tmp/kibble-had -\n",
+				in.Bootstrap, programsNow)
 		}
 		cmd := in.Cmd
 		if localNpmInstall(shellCommand(cmd)) {
@@ -235,8 +236,7 @@ if [ "$code" -ne 0 ]; then printf '%%s\n' "$out" | tail -n 12; printf '\nKIBBLE-
 	}
 	if len(plan.Installs) > 0 {
 		b.WriteString(newShellPath)
-		b.WriteString(`printf '\nKIBBLE-GIVES %s\n' "$(compgen -c | sort -u | comm -13 /tmp/kibble-had - | tr '\n' ' ')"
-`)
+		b.WriteString(givenNow)
 	}
 	if len(plan.Binaries) > 0 {
 		var quoted []string
@@ -513,6 +513,17 @@ func sortedKeys(m map[string]string) []string {
 	sort.Strings(keys)
 	return keys
 }
+
+// programsNow lists what the shell can run, by name and by the file each name
+// resolves to. A name alone would miss a program the install replaces, as where
+// the documents' own apt line had already put an older copy in the image.
+const programsNow = "{ compgen -c; type -P -- $(compgen -c); } | sort -u"
+
+// givenNow prints the names of the programs that were not there before the
+// install, or that now run from another file.
+const givenNow = `printf '\nKIBBLE-GIVES %s\n' "$(` + programsNow +
+	` | comm -13 /tmp/kibble-had - | sed 's|.*/||' | sort -u | tr '\n' ' ')"
+`
 
 // newShellPath gives the session the PATH a new interactive shell would have
 // once the installs are done, which is what a reader gets on opening a terminal

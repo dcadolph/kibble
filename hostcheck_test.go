@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -212,6 +214,31 @@ func TestGivenPrograms(t *testing.T) {
 		if lr.Status != test.Want {
 			t.Errorf("given %v: got %s, want %s: %s", test.Given, lr.Status, test.Want, lr.Detail)
 		}
+	}
+}
+
+// TestGivenNow checks which programs count as brought by the install: one with a
+// new name, and one that takes the place of a copy already in the image.
+func TestGivenNow(t *testing.T) {
+	t.Parallel()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	image, install := t.TempDir(), t.TempDir()
+	had := filepath.Join(t.TempDir(), "had")
+	script := `add() { printf '#!/bin/sh\n' > "$1" && chmod +x "$1"; }
+add "$1/kibble-old"; add "$1/kibble-kept"
+export PATH="$2:$1:$PATH"
+` + programsNow + ` > "$3"
+add "$2/kibble-old"; add "$2/kibble-new"
+` + strings.ReplaceAll(givenNow, "/tmp/kibble-had", `"$3"`)
+	out, err := exec.Command(bash, "-c", script, "bash", image, install, had).CombinedOutput()
+	if err != nil {
+		t.Fatalf("bash: %v: %s", err, out)
+	}
+	if got, want := strings.TrimSpace(string(out)), "KIBBLE-GIVES kibble-new kibble-old"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
