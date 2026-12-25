@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/sandbox"
 
 	"github.com/dcadolph/kibble/internal/advisor"
@@ -368,6 +369,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 			})
 		}
 		rec := installRecognizer(repo, owned)
+		var include []string
+		if cfg != nil {
+			include = cfg.Include
+		}
+		co := checkout.List(p, include, tarSkipDirs)
 		var merged *kplan.Plan
 		for _, doc := range docs {
 			text := md
@@ -378,7 +384,7 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 				}
 				text = body
 			}
-			_, plan, perr := exampleStepFor(repo, p, doc, text, sessionBins, installs, cfg, rec)
+			_, plan, perr := exampleStepFor(repo, co, doc, text, sessionBins, installs, cfg, rec)
 			if perr != nil || plan == nil || len(plan.Steps) == 0 {
 				continue
 			}
@@ -650,12 +656,12 @@ func sameEcosystem(installs []kplan.PlanInstall, dir string) []kplan.PlanInstall
 // exampleStepFor builds a repo's example plan and, when it has steps, the
 // install step that runs it. A bad .kibble.yml is returned as an error rather
 // than dropped, so a config typo cannot pass as a green check.
-func exampleStepFor(repo, dir, doc, md string, bins []string, installs []kplan.PlanInstall,
+func exampleStepFor(repo string, co *checkout.Listing, doc, md string, bins []string, installs []kplan.PlanInstall,
 	cfg *config.ExamplesConfig, rec *kplan.Recognizer) (*InstallStep, *kplan.Plan, error) {
 	if cfg != nil && cfg.Disable {
 		return nil, nil, nil
 	}
-	plan := kplan.BuildPlan(repo, dir, md, bins, installs, cfg, rec)
+	plan := kplan.BuildCheckoutPlan(repo, co, md, bins, installs, cfg, rec)
 	if len(plan.Steps) == 0 {
 		return nil, plan, nil
 	}
@@ -666,7 +672,7 @@ func exampleStepFor(repo, dir, doc, md string, bins []string, installs []kplan.P
 	step := &InstallStep{
 		Repo: repo, Kind: "example", Run: true,
 		Raw:  fmt.Sprintf("%d blocks, %d lines", len(plan.Steps), lines),
-		plan: plan, dir: dir, doc: doc,
+		plan: plan, dir: co.Dir, doc: doc,
 	}
 	return step, plan, nil
 }

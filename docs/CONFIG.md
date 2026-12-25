@@ -18,6 +18,7 @@ examples:
   packages: [age]
   docs: [walkthrough.md]        # replay a guide the naming convention misses
   skipDocs: [docs/wip.md]       # leave one the convention picks up
+  include: [testdata/ci.env]    # send a file git ignores, by exact path
   env:
     TOOL_PROFILE: ci            # exported for every document's session
   substitutions:
@@ -51,6 +52,15 @@ a line that only mentions the name in a path or an argument. `subcommand` requir
 text as a run of whole words, so `match: mytool run` does not select
 `mytool run-production`. Both sides are read as shell, so quoting resolves the same way
 on each and a match written the way the document writes it selects the same line.
+
+A session is not sent the files git ignores, or the untracked ones named like a secret, so
+a line that needs one reads `BLOCKED`. `include` sends a file all the same. Each entry is
+the exact path of one file under the repository: a pattern, a directory, a path with `..`,
+and anything in `.git` are errors, so nobody sends a secret by accident. The report names
+every file it sent. An entry that is not in the checkout is reported and stops nothing,
+since a fresh clone lacks what git ignores. A session installed by a documented source
+build is sent only the commit, so `include` adds nothing to it. Prefer a `fixtures` entry when the contents can
+be written down, because it works in CI too.
 
 ## Let a model write it
 

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	kplan "github.com/dcadolph/kibble/internal/plan"
 )
 
 // TestRepoFitsMeasuresWhatIsStreamed checks the stat-only pre-check against the
@@ -113,4 +115,21 @@ func TestRepoTarToStreamsSameContent(t *testing.T) {
 	if names["node_modules/x.js"] {
 		t.Errorf("archive carries a generated directory")
 	}
+}
+
+// repoFits reports whether the session tree of dir fits under the cap.
+func repoFits(dir string) bool {
+	return treeFits(dir, sessionSpec(&kplan.Plan{}, dir))
+}
+
+// repoTar packs the session tree of dir.
+func repoTar(dir string) ([]byte, bool) {
+	var buf bytes.Buffer
+	truncated, _ := repoTarTo(&buf, dir)
+	return buf.Bytes(), truncated
+}
+
+// repoTarTo writes the session tree of dir to w.
+func repoTarTo(w io.Writer, dir string) (bool, error) {
+	return treeTarTo(w, dir, sessionSpec(&kplan.Plan{}, dir))
 }

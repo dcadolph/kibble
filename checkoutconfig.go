@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/shell"
@@ -49,10 +50,10 @@ func readsOwnConfig(run *exampleRun, plan *kplan.Plan, step, line int, bins map[
 	if named {
 		return ""
 	}
-	names, kept := configNames(bin), tracked(plan.Dir)
+	names, kept := configNames(bin), checkout.Tracked(plan.Dir)
 	stack := requireStack(l.output)
 	for _, name := range names {
-		if !kept.files[name] || wrote[name] {
+		if !kept.Files[name] || wrote[name] {
 			continue
 		}
 		if stack[path.Join(sessionRepoDir, name)] {
@@ -198,9 +199,9 @@ func moduleImports(module string) (python, node *regexp.Regexp) {
 
 // importsModule reports whether any script the checkout tracks, other than the
 // tool's config files at its top, imports or requires a module.
-func importsModule(dir string, kept trackedSet, configs []string, module string) bool {
+func importsModule(dir string, kept checkout.Set, configs []string, module string) bool {
 	python, node := moduleImports(module)
-	for f := range kept.files {
+	for f := range kept.Files {
 		ext := strings.ToLower(path.Ext(f))
 		if !scriptExtensions[ext] || slices.Contains(configs, f) {
 			continue

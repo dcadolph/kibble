@@ -8,9 +8,13 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -46,6 +50,10 @@ type ExamplesConfig struct {
 	Docs []string `yaml:"docs"`
 	// SkipDocs are documents the convention picks up that should not run.
 	SkipDocs []string `yaml:"skipDocs"`
+	// Include names files sent into the session although git ignores them or
+	// their names look like a secret's, as exact paths relative to the
+	// repository root.
+	Include []string `yaml:"include"`
 }
 
 // StepRule overrides the planner's judgment for the lines it selects. A rule
@@ -103,8 +111,36 @@ func LoadExamplesConfig(dir string) (*ExamplesConfig, error) {
 					i, rule.Subcommand)
 			}
 		}
+		for i, name := range cfg.Examples.Include {
+			if err := checkInclude(dir, name); err != nil {
+				return nil, fmt.Errorf("include[%d]: %w", i, err)
+			}
+		}
 	}
 	return cfg.Examples, nil
+}
+
+// checkInclude refuses an include entry that is not the exact path of one file
+// under dir. A pattern or a directory could send a secret its author never
+// meant to name, and the git directory holds the token a CI checkout fetched
+// with. A file that is not there is no error, since a clean checkout lacks what
+// git ignores.
+func checkInclude(dir, name string) error {
+	parts := strings.Split(name, "/")
+	switch {
+	case strings.TrimSpace(name) == "":
+		return errors.New("a path is empty")
+	case strings.ContainsAny(name, `*?[]{}\`):
+		return fmt.Errorf("%q must be an exact path, with no pattern", name)
+	case path.IsAbs(name), strings.HasPrefix(name, "~"), slices.Contains(parts, ".."):
+		return fmt.Errorf("%q must be a path under the repository", name)
+	case slices.ContainsFunc(parts, func(p string) bool { return strings.EqualFold(p, ".git") }):
+		return fmt.Errorf("%q is in the git directory, which is never sent", name)
+	}
+	if info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name))); err == nil && info.IsDir() {
+		return fmt.Errorf("%q is a directory, and each file must be named", name)
+	}
+	return nil
 }
 
 // Fixture is a file the executor writes into the session workdir.

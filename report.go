@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -106,7 +107,13 @@ func reportJSON(w io.Writer, results []Result) {
 		Network     string   `json:"network"`
 		Credentials string   `json:"credentials"`
 		Synthetic   []string `json:"synthetic_inputs,omitempty"`
-		RanAt       string   `json:"ran_at"`
+		// LeftOut and Included are the checkout's files the session was not
+		// sent, and the ones it was sent because the configuration named them.
+		LeftOut  []string `json:"left_out,omitempty"`
+		Included []string `json:"included,omitempty"`
+		// Checkout holds the same facts as the report's sentences.
+		Checkout []string `json:"checkout,omitempty"`
+		RanAt    string   `json:"ran_at"`
 	}
 	type row struct {
 		Repo     string      `json:"repo"`
@@ -158,6 +165,13 @@ func reportJSON(w io.Writer, results []Result) {
 			Platform: r.platform.Name(), Emulated: r.platform.Emulated(), Image: r.Image,
 			Uv: r.Uv, Network: "enabled", Credentials: "none",
 			Synthetic: dedupe(synthetic), RanAt: ranAt,
+		}
+		if p := r.Step.plan; p != nil {
+			out.Evidence.LeftOut, out.Evidence.Included = p.LeftOut, sentIncludes(p)
+			out.Evidence.Checkout = planNotes(p)
+			if len(out.Evidence.Included) > 0 {
+				out.Evidence.Credentials = "included files only"
+			}
 		}
 		rows = append(rows, out)
 	}
@@ -236,6 +250,10 @@ func reportTable(w io.Writer, results []Result) {
 	for _, line := range routeConditionalLines(results) {
 		_, _ = fmt.Fprintf(w, "%s\n", c.yellow(line))
 	}
+	actions := os.Getenv("GITHUB_ACTIONS") == "true"
+	for _, line := range leftOutLines(results) {
+		_, _ = fmt.Fprintf(w, "%s\n", c.dim(printableText(line, actions)))
+	}
 	_, _ = fmt.Fprintf(w, "%s\n", summaryLine(c, pass, fail, gap, other, len(results), total))
 	_, _ = fmt.Fprintf(w, "%s\n", evidenceLine(c, results))
 }
@@ -255,8 +273,9 @@ func nameLine(from string) string {
 // wider than one Linux container with a network and no credentials can show.
 // The reader who needs the narrower claim should not have to open the JSON.
 func evidenceLine(c palette, results []Result) string {
-	var synthetic []string
+	var synthetic, included []string
 	for _, r := range results {
+		included = append(included, sentIncludes(r.Step.plan)...)
 		if r.example == nil {
 			continue
 		}
@@ -267,6 +286,9 @@ func evidenceLine(c palette, results []Result) string {
 		}
 	}
 	line := fmt.Sprintf("established on %s, network enabled, no credentials", platformList(results))
+	if len(included) > 0 {
+		line += " but the files .kibble.yml includes"
+	}
 	if n := len(dedupe(synthetic)); n > 0 {
 		line += fmt.Sprintf(", %s", pluralFiles(n))
 	}

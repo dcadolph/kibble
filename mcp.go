@@ -29,6 +29,8 @@ type checkOutput struct {
 	Pass bool `json:"pass"`
 	// Summary counts the outcomes in one line.
 	Summary string `json:"summary"`
+	// Notes say which of the checkout's files the run left out or included.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // checkRow is one step's outcome.
@@ -63,6 +65,8 @@ type planOutput struct {
 	Runnable int `json:"runnable"`
 	// Skipped counts the lines that would not.
 	Skipped int `json:"skipped"`
+	// Notes say which of the checkout's files a run would leave out or include.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // planDoc is one document's plan.
@@ -151,6 +155,7 @@ func planTool(_ context.Context, _ *mcpsdk.CallToolRequest, in planInput) (
 			}
 		}
 		out.Documents = append(out.Documents, doc)
+		out.Notes = append(out.Notes, planNotes(p)...)
 	}
 	text := fmt.Sprintf("%d lines would run, %d would not, across %d documents.",
 		out.Runnable, out.Skipped, len(out.Documents))
@@ -192,6 +197,7 @@ func checkToolFor(cfg runOptions) func(context.Context, *mcpsdk.CallToolRequest,
 				Version: r.Version, Latest: r.Latest,
 			})
 		}
+		out.Notes = leftOutLines(results)
 		out.Summary = fmt.Sprintf("%d pass, %d fail, %d gap, of %d checks",
 			counts[StatusVerified], counts[StatusFail], counts[StatusGap], len(results))
 		return textResult(out.Summary), out, nil

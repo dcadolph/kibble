@@ -361,6 +361,9 @@ verdict claims the documented step works:
   not, so the reader has what kibble lacked. A file block that holds such a directive is
   never written. Every other failure in such a document stands,
   and the example result counts the documents that use includes.
+- `BLOCKED` with a detail such as "needs .env, which git ignores, so it was not sent" means
+  the line reads a file of your checkout that kibble keeps out of the container. A reader's
+  clone lacks it too. The end of the report counts the files left out.
 - `BLOCKED` with the reason `needs-credentials` also covers a `git clone` the host refused
   without a sign-in, when the docs introduce it as limited to some readers, such as
   sponsors, or when it is the repository being checked. Any other refused clone is `FAIL`,
@@ -468,8 +471,9 @@ Reasoning in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## What kibble does not check
 
-The container is Linux, x86 or ARM depending on the runner, with a network and no
-credentials. Documentation that only breaks on macOS or Windows, only under musl, only
+The container is Linux, x86 or ARM depending on the runner, with a network, none of the
+files git ignores, and no credentials of yours, except files your `.kibble.yml` names.
+Documentation that only breaks on macOS or Windows, only under musl, only
 behind a proxy or a corporate CA, or only with a private registry configured, is
 documentation kibble cannot speak to. A block whose own prose scopes it to another
 operating system is skipped and said so, rather than run and blamed. Nothing here is a
@@ -485,8 +489,8 @@ checkout's own range decides.
 
 kibble executes commands it read out of documentation, which means **a README is
 untrusted input**: anyone who can change the docs can change what runs. Every command
-runs in a fresh container with nothing mounted from the host, most Linux capabilities
-dropped, and `no-new-privileges` set. It is not an unprivileged container: the session
+runs in a fresh container with nothing mounted from the host, no file git ignores sent
+unless your `.kibble.yml` names it, most Linux capabilities dropped, and `no-new-privileges` set. It is not an unprivileged container: the session
 is root inside it, because installing the packages a document depends on needs to be.
 The network stays open too, because verifying an install is fetching it. Treat
 a kibble run the way you treat a build script, and read [docs/SECURITY.md](docs/SECURITY.md)

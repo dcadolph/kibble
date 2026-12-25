@@ -2,15 +2,17 @@ package plan
 
 import (
 	"fmt"
-	"github.com/dcadolph/kibble/internal/config"
-	"github.com/dcadolph/kibble/internal/docblock"
-	"github.com/dcadolph/kibble/internal/shell"
-	"github.com/dcadolph/kibble/internal/verdict"
 	"maps"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/dcadolph/kibble/internal/checkout"
+	"github.com/dcadolph/kibble/internal/config"
+	"github.com/dcadolph/kibble/internal/docblock"
+	"github.com/dcadolph/kibble/internal/shell"
+	"github.com/dcadolph/kibble/internal/verdict"
 )
 
 // Plan describes what kibble will replay for one repository and how it decided:
@@ -72,6 +74,13 @@ type Plan struct {
 	// Dir is the checkout on the host, which no session changes. A failure
 	// that may come from the repository's own files is judged against it.
 	Dir string `json:"-"`
+	// Checkout says which of the checkout's files the session receives.
+	Checkout *checkout.Listing `json:"-"`
+	// LeftOut are the files of the checkout the session is not sent, because
+	// git ignores them or their names look like a secret's.
+	LeftOut []string `json:"leftOut,omitempty"`
+	// Included are the files .kibble.yml named that are sent all the same.
+	Included []string `json:"included,omitempty"`
 }
 
 // PlanInstall is one documented install the session runs before replaying
@@ -165,6 +174,10 @@ type PlanLine struct {
 	// Gap marks a Skip whose cause is the document rather than the
 	// container: the line names something no documented step creates.
 	Gap bool `json:"gap,omitempty"`
+	// Withheld marks a Skip whose cause is a file kibble left out of the
+	// session, which is neither the document's fault nor a choice about the
+	// line.
+	Withheld bool `json:"withheld,omitempty"`
 	// Need is a file the line reads that the planner saw no earlier line
 	// create. The session reports whether it exists just before the line
 	// runs, so a missing file is judged at run time rather than guessed.
@@ -262,11 +275,23 @@ func (r *Recognizer) provides(flat string) string {
 }
 
 func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanInstall, cfg *config.ExamplesConfig, rec *Recognizer) *Plan {
+	var include []string
+	if cfg != nil {
+		include = cfg.Include
+	}
+	return BuildCheckoutPlan(repo, checkout.List(dir, include, nil), markdown, binaries, installs, cfg, rec)
+}
+
+// BuildCheckoutPlan is [BuildPlan] for a checkout already listed, so a
+// repository with many documents asks git once.
+func BuildCheckoutPlan(repo string, co *checkout.Listing, markdown string, binaries []string,
+	installs []PlanInstall, cfg *config.ExamplesConfig, rec *Recognizer) *Plan {
+	dir := co.Dir
 	p := &Plan{Repo: repo, Installs: installs, Binaries: binaries,
-		NotFoundCodes: docblock.NotFoundCodes(markdown), RootGoFiles: rootGoFiles(dir), Roots: rootEntries(dir),
-		Dir: dir}
+		NotFoundCodes: docblock.NotFoundCodes(markdown), RootGoFiles: rootGoFiles(co), Roots: rootEntries(co),
+		Dir: dir, Checkout: co, LeftOut: co.LeftOut(), Included: co.Included}
 	fresh := startsProject(markdown, rec)
-	tree, module := repoTree(dir), moduledPath(dir)
+	tree, module := repoTree(co), moduledPath(dir)
 	if fresh {
 		tree, module = map[string]bool{}, ""
 	}
@@ -286,7 +311,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 		cfg:      cfg,
 		routes:   sessionRoutes(installs),
 	}
-	pl.assumesRepo = fresh && assumesRepo(markdown)
+	pl.fresh, pl.assumesRepo = fresh, fresh && assumesRepo(markdown)
 	for _, b := range binaries {
 		pl.binaries[b] = true
 	}
@@ -493,6 +518,9 @@ type planner struct {
 	// need is the file the line being planned reads and the planner saw no
 	// earlier line create, drained onto that line when it runs.
 	need string
+	// withheld is set when the line being planned is skipped for a file kibble
+	// left out of the session.
+	withheld bool
 	// unplanned is the location of the first block in this document the plan
 	// leaves out because it does not qualify.
 	unplanned string
@@ -500,6 +528,8 @@ type planner struct {
 	cfg *config.ExamplesConfig
 	// routes are the install routes the session took.
 	routes []string
+	// fresh is set for a document that starts a project of its own.
+	fresh bool
 	// assumesRepo is set for a fresh project whose document expects the
 	// reader's own repository.
 	assumesRepo bool
@@ -590,7 +620,7 @@ func (pl *planner) addBlock(block docblock.Block) {
 		if shownErr[strings.TrimSpace(flat)] {
 			line.NonzeroOK = true
 		}
-		pl.synthetic, pl.need = nil, ""
+		pl.synthetic, pl.need, pl.withheld = nil, "", false
 		line.Skip, line.SkipReason, line.Gap = pl.skipReason(ln, flat)
 		if opensEditor(flat) {
 			line.Skip, line.SkipReason, line.Gap = "opens an editor", verdict.ReasonInteractive, false
@@ -598,6 +628,7 @@ func (pl *planner) addBlock(block docblock.Block) {
 		if cds[strings.TrimSpace(flat)] {
 			line.Note = docblock.UnpromptedCdNote
 		}
+		line.Withheld = pl.withheld && line.Skip != ""
 		line.Synthetic = pl.synthetic
 		if line.Skip == "" {
 			line.Need = pl.need
@@ -663,7 +694,10 @@ func (pl *planner) addBlock(block docblock.Block) {
 		// read a check made before a line, so its missing files keep the
 		// plan-time gap.
 		for i := range step.Lines {
-			if l := &step.Lines[i]; l.Need != "" {
+			if l := &step.Lines[i]; l.Need != "" && pl.withholds(l.Need) != "" {
+				l.Skip = pl.withholds(l.Need)
+				l.SkipReason, l.Withheld, l.Need, l.Unplanned = verdict.ReasonMissingFixture, true, "", ""
+			} else if l.Need != "" {
 				l.Skip = fmt.Sprintf("references %s, which the docs never create", l.Need)
 				l.SkipReason, l.Gap, l.Need, l.Unplanned = verdict.ReasonMissingFixture, true, "", ""
 			}
@@ -1145,6 +1179,9 @@ func (p *Plan) Merge(doc string, other *Plan) {
 	p.Roots = mergeUnique(p.Roots, other.Roots)
 	if p.Dir == "" {
 		p.Dir = other.Dir
+	}
+	if p.Checkout == nil {
+		p.Checkout, p.LeftOut, p.Included = other.Checkout, other.LeftOut, other.Included
 	}
 	if p.Unrun = mergeUnique(p.Unrun, other.Unrun); len(p.Unrun) > maxUnrun {
 		p.Unrun = p.Unrun[:maxUnrun]

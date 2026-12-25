@@ -135,6 +135,10 @@ func (pl *planner) skipReason(cmd, flat string) (string, verdict.Reason, bool) {
 		return "touches kernel interfaces the container does not expose", verdict.ReasonOtherPlatform, false
 	}
 	if miss := pl.missingGlob(flat); miss != "" {
+		if why := pl.withholds(path.Dir(miss[:strings.Index(miss, "*")] + "x")); why != "" {
+			pl.withheld = true
+			return why, verdict.ReasonMissingFixture, false
+		}
 		return fmt.Sprintf("globs %s, which the docs never create", miss), verdict.ReasonMissingFixture, true
 	}
 	if bin != "" {
