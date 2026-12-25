@@ -92,13 +92,13 @@ func parts(v string) []int {
 // exported askpass program from opening a dialog that GIT_TERMINAL_PROMPT does not
 // cover. Killing git leaves its HTTP helper holding the output pipe, so the wait
 // delay bounds the call and the low-speed limit makes a stalled helper exit on its
-// own. The url is HTTP(S) or file, since an SSH remote can still ask for a passphrase.
+// own. The url follows a "--", so one shaped like an option is only an address.
 func latestTag(ctx context.Context, url string) ([]releaseTag, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsRemoteTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-c", "credential.helper=",
 		"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=10",
-		"ls-remote", "--tags", url)
+		"ls-remote", "--tags", "--", url)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=")
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
@@ -136,36 +136,34 @@ func annotateVersions(results []Result, tags map[string][]releaseTag) {
 	}
 }
 
-// repoRemotes maps each repository name to the URL its tags are read from: the
-// checkout's origin, else the repository's first documented clone. Only HTTP(S)
-// URLs are kept, after GitHub SSH remotes are rewritten, since any other SSH
-// remote could ask for a passphrase.
-func repoRemotes(paths []string, steps []InstallStep) map[string]string {
-	remotes := make(map[string]string)
-	for _, p := range paths {
-		out, err := exec.Command("git", "-C", p, "config", "--get", "remote.origin.url").Output()
-		if err != nil {
-			continue
-		}
-		if u := httpRemote(strings.TrimSpace(string(out))); u != "" {
-			name, _ := toolName(p, originRepo(p))
-			remotes[name] = u
-		}
-	}
-	seen := make(map[string]bool)
+// repoRemotes maps each repository name to the URL its tags are read from,
+// which is the checkout's own origin. The lookup leaves from the host, so an
+// address a document writes is never used: a document is untrusted input, and
+// its clone address is a claim to test rather than a place to call. Only HTTPS
+// counts, after GitHub SSH remotes are rewritten, since any other SSH remote
+// could ask for a passphrase. The notes name each repository in steps whose
+// releases go unread, and why.
+func repoRemotes(paths []string, steps []InstallStep) (remotes map[string]string, notes []string) {
+	remotes = make(map[string]string)
+	checked := make(map[string]bool)
 	for _, s := range steps {
-		if s.Kind != "git-clone" || seen[s.Repo] {
-			continue
+		checked[s.Repo] = true
+	}
+	for _, p := range paths {
+		name, _ := toolName(p, originRepo(p))
+		out, err := exec.Command("git", "-C", p, "config", "--get", "remote.origin.url").Output()
+		origin := strings.TrimSpace(string(out))
+		why := "its origin remote is not an HTTPS address"
+		if err != nil || origin == "" {
+			why = "no origin remote"
 		}
-		seen[s.Repo] = true
-		if _, ok := remotes[s.Repo]; ok {
-			continue
-		}
-		if u := httpRemote(s.Module); u != "" {
-			remotes[s.Repo] = u
+		if u := httpRemote(origin); strings.HasPrefix(u, "https://") {
+			remotes[name] = u
+		} else if checked[name] {
+			notes = append(notes, fmt.Sprintf("%s: %s, so releases were not checked", name, why))
 		}
 	}
-	return remotes
+	return remotes, notes
 }
 
 // httpRemote returns url as an HTTP(S) address, rewriting a GitHub SSH remote,
@@ -202,11 +200,13 @@ func lookupTags(ctx context.Context, remotes map[string]string) map[string][]rel
 
 // startTagLookup begins reading the repositories' release tags in the
 // background, so the lookups overlap the installs instead of adding to them.
-func startTagLookup(ctx context.Context, paths []string, steps []InstallStep) <-chan map[string][]releaseTag {
+// The notes are those of [repoRemotes].
+func startTagLookup(ctx context.Context, paths []string, steps []InstallStep) (
+	tags <-chan map[string][]releaseTag, notes []string) {
 	done := make(chan map[string][]releaseTag, 1)
-	remotes := repoRemotes(paths, steps)
+	remotes, notes := repoRemotes(paths, steps)
 	go func() { done <- lookupTags(ctx, remotes) }()
-	return done
+	return done, notes
 }
 
 // versionOf returns the first two-to-four part dotted version on line, without a leading v.

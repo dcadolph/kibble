@@ -173,7 +173,7 @@ func checkToolFor(cfg runOptions) func(context.Context, *mcpsdk.CallToolRequest,
 				return nil, checkOutput{}, fmt.Errorf("kibble needs Docker to run install steps: %w", err)
 			}
 		}
-		tags := startTagLookup(ctx, paths, steps)
+		tags, _ := startTagLookup(ctx, paths, steps)
 		runner := &DockerRunner{Image: cfg.Image, Timeout: cfg.Timeout, BrewInstall: cfg.BrewInstall}
 		results := runAll(ctx, runner, steps, cfg.Workers)
 		results = append(results, flagChecks(results)...)
