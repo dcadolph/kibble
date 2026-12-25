@@ -20,7 +20,58 @@ var (
 	// reLaterClone matches a recipe's output reaching a submodule, whose
 	// refusal says nothing of the repository the recipe cloned.
 	reLaterClone = regexp.MustCompile(`(?i)\bsubmodule\b`)
+	// reFailedSubmodule matches git naming the submodule it gave up on.
+	reFailedSubmodule = regexp.MustCompile(`^Failed to clone '([^']+)'`)
+	// reSubmodulePath matches git naming where the submodule goes.
+	reSubmodulePath = regexp.MustCompile(`\bin(?:to)? submodule path '([^']+)'`)
 )
+
+// hostName returns a host as a reader knows it.
+func hostName(host string) string {
+	if strings.EqualFold(host, "github.com") {
+		return "GitHub"
+	}
+	return host
+}
+
+// refusedSubmodule settles a recipe that stopped where a host refused a
+// submodule without a sign-in, and reports false for any other failure. The
+// address is in the .gitmodules of the repository and not in the document, so
+// the refusal convicts nothing the document says.
+func refusedSubmodule(res Result, step InstallStep, tail []string) (Result, bool) {
+	at := -1
+	for i, l := range tail {
+		if reSignInAsked.MatchString(l) {
+			at = i
+		}
+	}
+	// Git names the submodule on every line it prints after the refusal, so a
+	// line that names none is something the recipe ran afterward.
+	if at < 0 || at == len(tail)-1 {
+		return res, false
+	}
+	name, where := "", ""
+	for _, l := range tail[at+1:] {
+		if m := reFailedSubmodule.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
+			name = m[1]
+		} else if m := reSubmodulePath.FindStringSubmatch(l); m != nil {
+			where = m[1]
+		} else {
+			return res, false
+		}
+	}
+	if name == "" {
+		name = where
+	}
+	host := hostName(reSignInAsked.FindStringSubmatch(tail[at])[1])
+	res.Status, res.Reason = StatusBlocked, ReasonNeedsCredentials
+	asked := " asked for a sign-in for the submodule "
+	if step.Kind == "git-clone" {
+		host, asked = "the repository cloned, and "+host, " asked for a sign-in for its submodule "
+	}
+	res.Detail = host + asked + name + ": " + strings.TrimSpace(tail[at])
+	return res, true
+}
 
 // refusedClone settles a clone the host refused without a sign-in, and reports
 // false for any other failure. The refusal blocks the step when the document
@@ -33,15 +84,15 @@ func refusedClone(res Result, step InstallStep, tail []string) (Result, bool) {
 		res.Status, res.Reason, res.Detail = missingRepository(line, step.restricted, clonesOrigin(step))
 		return res, true
 	}
+	if refused, ok := refusedSubmodule(res, step, tail); ok {
+		return refused, true
+	}
 	m := reSignInAsked.FindStringSubmatch(out)
 	if step.Kind != "git-clone" || m == nil || reLaterClone.MatchString(out) ||
 		strings.Count(out, "Cloning into ") > 1 {
 		return res, false
 	}
-	host := m[1]
-	if strings.EqualFold(host, "github.com") {
-		host = "GitHub"
-	}
+	host := hostName(m[1])
 	line := firstLineMatching(tail, reSignInAsked)
 	res.Status, res.Reason = StatusBlocked, ReasonNeedsCredentials
 	switch {

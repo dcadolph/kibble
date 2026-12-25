@@ -58,6 +58,8 @@ type Result struct {
 	// Doc coverage reads the public surface from here alone, since a
 	// subcommand's screen lists that subcommand's children, not the root's.
 	helpRoot string
+	// gitExit marks an install that ended in an error of git's own.
+	gitExit bool
 	// helpBySub is each probed subcommand's own help screen. Keeping the
 	// screens apart is what lets a check say whether a subcommand answered
 	// at all, rather than searching one pile of text and guessing.
@@ -224,37 +226,46 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 	if image != d.Image {
 		res.Image = image
 	}
-	if res.Status == StatusFail {
-		if name, missing := missingCommand(string(out)); missing {
-			res.Status = StatusSkipped
-			res.Reason = ReasonMissingDependency
-			res.Detail = fmt.Sprintf("recipe needs %s, which %s does not provide", name, image)
-		} else if m := reNewerToolchain.FindStringSubmatch(string(out)); m != nil {
-			// The module asks for a newer toolchain than the image ships and
-			// the session pins GOTOOLCHAIN, so the install a reader would get
-			// was never attempted. That is kibble's gap, not the document's.
-			res.Status = StatusSkipped
-			res.Reason = ReasonMissingDependency
-			res.Detail = fmt.Sprintf("needs Go %s, newer than %s provides", m[1], image)
-		} else if m := reNewerRust.FindStringSubmatch(string(out)); m != nil {
-			// The crate needs a newer rustc than the image ships. A reader with
-			// an up-to-date toolchain would build it, so the image's older rustc
-			// is kibble's limit, not the document's error.
-			res.Status = StatusSkipped
-			res.Reason = ReasonMissingDependency
-			res.Detail = fmt.Sprintf("needs rustc %s, newer than %s provides", m[1], image)
-		} else if reNetworkError.MatchString(string(out)) {
-			res.Status = StatusError
-			res.Detail = "network error during the step, result unknown: " + res.Detail
-		} else if strings.HasPrefix(step.Module, "git://github.com") {
-			// The clone ran and failed, so the verdict is earned. Git's own
-			// message does not say why, and the reason is worth stating: the
-			// unencrypted protocol has been off since 2022 and no reader can
-			// get past it.
-			res.Detail = "clone uses git://, which GitHub turned off in 2022, so this fails for every reader"
-		}
+	return pick.noted(excuseInstall(res, step, string(out), image))
+}
+
+// excuseInstall reads a failed install again for what the image lacks and for
+// a network that failed, neither of which is the document's error. An install
+// git ended is read the same way whether or not its output convicts.
+func excuseInstall(res Result, step InstallStep, out, image string) Result {
+	if res.Status != StatusFail && !res.gitExit {
+		return res
 	}
-	return pick.noted(res)
+	if name, missing := missingCommand(out); missing {
+		res.Status = StatusSkipped
+		res.Reason = ReasonMissingDependency
+		res.Detail = fmt.Sprintf("recipe needs %s, which %s does not provide", name, image)
+	} else if m := reNewerToolchain.FindStringSubmatch(out); m != nil {
+		// The module asks for a newer toolchain than the image ships and
+		// the session pins GOTOOLCHAIN, so the install a reader would get
+		// was never attempted. That is kibble's gap, not the document's.
+		res.Status = StatusSkipped
+		res.Reason = ReasonMissingDependency
+		res.Detail = fmt.Sprintf("needs Go %s, newer than %s provides", m[1], image)
+	} else if m := reNewerRust.FindStringSubmatch(out); m != nil {
+		// The crate needs a newer rustc than the image ships. A reader with
+		// an up-to-date toolchain would build it, so the image's older rustc
+		// is kibble's limit, not the document's error.
+		res.Status = StatusSkipped
+		res.Reason = ReasonMissingDependency
+		res.Detail = fmt.Sprintf("needs rustc %s, newer than %s provides", m[1], image)
+	} else if reNetworkError.MatchString(out) {
+		res.Status, res.Reason = StatusError, ""
+		res.Detail = "network error during the step, result unknown: " + res.Detail
+	} else if strings.HasPrefix(step.Module, "git://github.com") {
+		// The clone ran and failed, so the verdict is earned. Git's own
+		// message does not say why, and the reason is worth stating: the
+		// unencrypted protocol has been off since 2022 and no reader can
+		// get past it.
+		res.Status, res.Reason = StatusFail, ""
+		res.Detail = "clone uses git://, which GitHub turned off in 2022, so this fails for every reader"
+	}
+	return res
 }
 
 // reNewerToolchain matches a module requiring a newer Go than the image ships,

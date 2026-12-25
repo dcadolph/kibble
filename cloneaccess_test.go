@@ -88,13 +88,13 @@ func TestRefusedClone(t *testing.T) {
 	}, { // Test 11: a submodule's refusal says nothing of the clone the page introduces.
 		Markdown:   "# Setup\n\nFor sponsors:\n\n" + clone,
 		Output:     refused + "\nfatal: clone of 'https://github.com/acme/part' into submodule path 'part' failed",
-		WantStatus: StatusFail,
-		WantDetail: "the install exited 128, a code no document calls expected: " + testRefusal,
-	}, { // Test 12: a restricted clone that fails some other way keeps its verdict.
+		WantStatus: StatusBlocked, WantReason: ReasonNeedsCredentials,
+		WantDetail: "the repository cloned, and GitHub asked for a sign-in for its submodule part: " + testRefusal,
+	}, { // Test 12: a branch git names and the line does not write proves nothing.
 		Markdown: "# Setup\n\nFor sponsors:\n\n" + clone, Output: "fatal: Remote branch v9 not found in upstream origin",
-		WantStatus: StatusFail,
-		WantDetail: "the install exited 128, a code no document calls expected: " +
-			"fatal: Remote branch v9 not found in upstream origin",
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
+		WantDetail: "the install exited 128: fatal: Remote branch v9 not found in upstream origin, " +
+			"and nothing in the output shows the document is wrong",
 	}, { // Test 13: a host that says the repository does not exist.
 		Markdown: "# Setup\n\nClone it:\n\n" + clone, Output: missing,
 		WantStatus: StatusFail, WantDetail: "the docs clone a repository the host says does not exist: " + missing,
@@ -190,6 +190,80 @@ func TestRefusedCloneNegatedAccess(t *testing.T) {
 			got := classify(step, "BUILDCODE=128\nCloning into 'tool'...\n"+testRefusal+"\n", time.Second)
 			if diff := cmp.Diff(test.WantStatus, got.Status); diff != "" {
 				t.Errorf("status mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestGitInstallExit checks how an install that git ended is read: by the
+// catalog, by the submodule rule whatever the exit, and by what the image or
+// the network lacked, while a 128 git did not explain still fails.
+func TestGitInstallExit(t *testing.T) {
+	t.Parallel()
+	const (
+		url = "https://github.com/acme/part"
+		// again is the second refusal git 2.47.3 prints before it gives up.
+		again = "Cloning into '/work/tool/libs/part'...\n" + testRefusal + "\n" +
+			"fatal: clone of '" + url + "' into submodule path '/work/tool/libs/part' failed\n"
+		sub = "Cloning into 'tool'...\nSubmodule 'part' (" + url + ") registered for path 'libs/part'\n" +
+			again + "Failed to clone 'libs/part'. Retry scheduled\n" + again +
+			"Failed to clone 'libs/part' a second time, aborting"
+	)
+	clone := InstallStep{Kind: "git-clone", Module: "https://github.com/acme/tool",
+		Raw: "git clone --recurse-submodules https://github.com/acme/tool"}
+	source := InstallStep{Kind: "source-build", Raw: "make install", Block: []string{"./autogen.sh", "make install"}}
+	old := InstallStep{Kind: "git-clone", Module: "git://github.com/acme/tool",
+		Raw: "git clone git://github.com/acme/tool"}
+	tests := []struct {
+		Step       InstallStep
+		Code       int
+		Output     string
+		WantStatus Status
+		WantReason Reason
+		WantDetail string
+	}{{ // Test 0: a refused submodule, which git reports with exit 1.
+		Step: clone, Code: 1, Output: sub, WantStatus: StatusBlocked, WantReason: ReasonNeedsCredentials,
+		WantDetail: "the repository cloned, and GitHub asked for a sign-in for its submodule libs/part: " + testRefusal,
+	}, { // Test 1: the same in a source build.
+		Step: source, Code: 1, Output: sub, WantStatus: StatusBlocked, WantReason: ReasonNeedsCredentials,
+		WantDetail: "GitHub asked for a sign-in for the submodule libs/part: " + testRefusal,
+	}, { // Test 2: a recipe that went on after the refusal is read by what stopped it.
+		Step: clone, Code: 2, Output: sub + "\nmake: nothing to install",
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence, WantDetail: "the install exited 2",
+	}, { // Test 3: a second clone the document wrote is no submodule.
+		Step: clone, Code: 128, Output: "Submodule 'part' (" + url + ") registered for path 'part'\n" +
+			"Cloning into 'other'...\n" + testRefusal,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence, WantDetail: "the install exited 128",
+	}, { // Test 4: a pinned commit the submodule lacks.
+		Step: clone, Code: 128, Output: "fatal: Fetched in submodule path 'libs/part', but it did not contain " +
+			"1111111111111111111111111111111111111111. Direct fetching of that commit failed.",
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence, WantDetail: "the install exited 128",
+	}, { // Test 5: a source build's own fetch that a host refused.
+		Step: source, Code: 128, Output: "go: downloading x\n" + testRefusal,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence, WantDetail: "the install exited 128",
+	}, { // Test 6: a network fault is still an error.
+		Step: clone, Code: 128, Output: "fatal: unable to access 'https://github.com/acme/tool/': " +
+			"Could not resolve host: github.com",
+		WantStatus: StatusError, WantDetail: "network error during the step",
+	}, { // Test 7: a protocol GitHub turned off still fails.
+		Step: old, Code: 128, Output: "fatal: remote error: access denied",
+		WantStatus: StatusFail, WantDetail: "clone uses git://",
+	}, { // Test 8: a 128 with no line from git still fails.
+		Step: clone, Code: 128, Output: "stopped", WantStatus: StatusFail,
+		WantDetail: "the install exited 128, a code no document calls expected",
+	}, { // Test 9: a compiler's fatal error is not git's.
+		Step: source, Code: 128, Output: "fatal error: foo.h: gone", WantStatus: StatusFail,
+		WantDetail: "the install exited 128, a code no document calls expected",
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			out := fmt.Sprintf("BUILDCODE=%d\n%s\n", test.Code, test.Output)
+			got := excuseInstall(classify(test.Step, out, time.Second), test.Step, out, "golang")
+			if got.Status != test.WantStatus || got.Reason != test.WantReason ||
+				!strings.Contains(got.Detail, test.WantDetail) {
+				t.Errorf("got %s %s %q, want %s %s %q", got.Status, got.Reason, got.Detail,
+					test.WantStatus, test.WantReason, test.WantDetail)
 			}
 		})
 	}
