@@ -144,7 +144,8 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 	if emulated(plan) {
 		head = append(head, "--platform", emulatedPlatform)
 	}
-	args := append(head, append(sandbox.Args(), "-e", "GOTOOLCHAIN=auto", image, "bash", "-c", script)...)
+	args := append(head, append(sandbox.Args(), "-e", "GOTOOLCHAIN=auto", image,
+		"bash", "-c", sessionLoader(script))...)
 	cmd := exec.CommandContext(ctx, sandbox.Bin(), args...)
 	cmd.Cancel = sandbox.RemoveFunc(cmd, name)
 	// Decided before the container starts, by a stat-only walk, so a repository
@@ -161,7 +162,12 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 	// kept the cap small enough to exclude ordinary projects.
 	pr, pw := io.Pipe()
 	go func() {
-		_, err := treeTarTo(pw, step.dir, spec)
+		// The loader reads the script off the front, and the script's own tar
+		// reads the tree that follows it.
+		_, err := io.WriteString(pw, script)
+		if err == nil {
+			_, err = treeTarTo(pw, step.dir, spec)
+		}
 		_ = pw.CloseWithError(err)
 	}()
 	defer func() { _ = pr.Close() }()

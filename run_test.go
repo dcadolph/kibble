@@ -366,6 +366,57 @@ func TestTreeRestore(t *testing.T) {
 	}
 }
 
+// TestDockerLargeSession runs a session whose script is larger than Linux
+// allows a single argument to be. Every line has to run, the checkout has to
+// arrive whole behind the script, and bash has to report a missing command
+// under the name the verdict rules read.
+func TestDockerLargeSession(t *testing.T) {
+	if testing.Short() {
+		t.Skip("container test skipped in short mode")
+	}
+	if os.Getenv("KIBBLE_INTEGRATION") == "" {
+		t.Skip("set KIBBLE_INTEGRATION=1 to run container tests")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err := sandbox.Available(ctx); err != nil {
+		t.Skipf("docker is not reachable: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "shipped.txt"), []byte("from the checkout\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const maxArg = 128 << 10
+	lines := []kplan.PlanLine{{Cmd: "grep checkout shipped.txt"}}
+	for i := range 40 {
+		lines = append(lines, kplan.PlanLine{Cmd: fmt.Sprintf("echo %d %s", i, strings.Repeat("x", 4<<10))})
+	}
+	lines = append(lines, kplan.PlanLine{Cmd: "kibble-no-such-command | cat"}, kplan.PlanLine{Cmd: "echo last"})
+	plan := &kplan.Plan{
+		Repo:     "repo",
+		Installs: []kplan.PlanInstall{{Cmd: "true"}},
+		Steps:    []kplan.PlanStep{{ID: "b1", Lines: lines}},
+	}
+	if script, _ := sessionScript(plan, 60, 90); len(script) <= maxArg {
+		t.Fatalf("script is %d bytes, want more than %d for the test to mean anything", len(script), maxArg)
+	}
+	runner := &DockerRunner{Image: "debian:stable-slim", Timeout: 60 * time.Second}
+	res := runner.runExample(ctx, InstallStep{Repo: "repo", Kind: "example", Run: true, plan: plan, dir: dir})
+	if res.example == nil {
+		t.Fatalf("no per-line outcomes, status %s: %s", res.Status, res.Detail)
+	}
+	got := res.example.Steps[0].Lines
+	missing := len(got) - 2
+	for i, l := range got {
+		if i != missing && l.Status != StatusVerified {
+			t.Errorf("line %d: status %s, want %s: %s", i, l.Status, StatusVerified, l.Detail)
+		}
+	}
+	if !strings.HasPrefix(got[missing].output, "bash: line ") {
+		t.Errorf("missing command reported as %q, want bash's own name first", got[missing].output)
+	}
+}
+
 // TestDockerIsolatedLineTimeout checks the bound on a line with shell
 // structure, in a real container. A line holding a pipe used to receive no
 // per-line timeout at all, so a documented `tool serve | tee log` could spend
