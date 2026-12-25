@@ -147,6 +147,22 @@ func resolveDependentFailures(run *exampleRun, plan *kplan.Plan) {
 				prior[s.Doc] = append(prior[s.Doc], *l)
 				continue
 			}
+			if l.refused != "" {
+				// The parser refused the document's own words. Only what says
+				// the tool that answered is not the tool the document means, or
+				// that a line which never ran adds the subcommand, excuses that.
+				if cmd := unrunProvider(*l, prior[s.Doc], plan.Unrun); cmd != "" {
+					l.Status = StatusBlocked
+					l.Reason = ReasonDependsOnSkipped
+					l.Detail = fmt.Sprintf("the tool has no %s, which `%s` names and did not run: %s",
+						l.refused, cmd, l.Detail)
+				} else if reason, how := excusedCommand(run, plan, si, li, bins); how != "" {
+					l.Status, l.Reason = StatusBlocked, reason
+					l.Detail = how + ": " + l.Detail
+				}
+				prior[s.Doc] = append(prior[s.Doc], *l)
+				continue
+			}
 			if doc, own := mixedCheckoutPackages(l.output, written, checkout); doc != "" {
 				l.Status = StatusBlocked
 				l.Reason = ReasonCheckoutState
@@ -281,11 +297,10 @@ var reMadeRepository = regexp.MustCompile(`\b(?:init|clone)\b`)
 // Every such report must name the directory the line ran in or the checkout's
 // own path, since a report about any other directory is about one the document
 // named. A line that ran in another directory, or that stepped into one and
-// back, went where the document sent it. A usage error is the document's own
-// wording, and a crash convicts the line whatever else it printed. An earlier
-// line of the same document that passed and made or cloned a repository with
-// the tool means the document did set one up, so its failure at the top of the
-// checkout stands.
+// back, went where the document sent it. A crash convicts the line whatever
+// else it printed. An earlier line of the same document that passed and made or
+// cloned a repository with the tool means the document did set one up, so its
+// failure at the top of the checkout stands.
 func notItsRepository(l *lineResult, earlier []lineResult, bins map[string]bool) string {
 	if l.cwd != sessionRepoDir || changesDir(l.Cmd) {
 		return ""
@@ -307,7 +322,7 @@ func notItsRepository(l *lineResult, earlier []lineResult, bins map[string]bool)
 			return ""
 		}
 	}
-	if reUsageError.MatchString(out) || crashed(out) {
+	if crashed(out) {
 		return ""
 	}
 	for _, p := range earlier {
@@ -324,14 +339,14 @@ func notItsRepository(l *lineResult, earlier []lineResult, bins map[string]bool)
 // documented binary. goreleaser's quick start runs `goreleaser init` and then
 // builds from the configuration that wrote. In the checkout the init refuses,
 // since goreleaser's own configuration is there, and every build after it
-// reads that file instead. A usage error is the tool's answer to the line as
-// written, and a crash convicts whatever the line read, so both stand.
+// reads that file instead. A crash convicts whatever the line read, so it
+// stands.
 func stoppedScaffold(l *lineResult, earlier []lineResult, bins map[string]bool) string {
 	bin, _ := kplan.InvokedBinary(l.Cmd, bins)
 	if bin == "" {
 		return ""
 	}
-	if out := stripANSI(l.output); reUsageError.MatchString(out) || crashed(out) {
+	if crashed(stripANSI(l.output)) {
 		return ""
 	}
 	for _, p := range earlier {

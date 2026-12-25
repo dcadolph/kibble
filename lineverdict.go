@@ -44,6 +44,14 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 	// rule below reads the output as though it were.
 	o.output = stripShellTiming(stripANSI(o.output))
 	tail := failureLine(strings.Split(o.output, "\n"))
+	// What a help screen describes did not happen, so no excuse reads it. The
+	// crashes, the catalog, and the silent-exit rule read everything.
+	said := withoutHelp(o.output)
+	if r, ok := rejection(lr.Cmd, l, o); ok {
+		lr = rejected(lr, o, r)
+		lr.output, lr.cwd = o.output, o.cwd
+		return lr
+	}
 	switch {
 	case o.background:
 		// The line never exited, so there is no exit code to read. What the
@@ -79,7 +87,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 			lr.Detail = "ran against " + strings.Join(lr.Synthetic, ", ") +
 				", which kibble fabricated because no documented step creates it"
 		}
-	case rePlatformGone.MatchString(o.output):
+	case rePlatformGone.MatchString(said):
 		// Read before a documented exit is honored: a tool that found nothing
 		// to run on this platform never did the work whose exit the document
 		// describes. The words are the tool's own, so they excuse nothing.
@@ -91,17 +99,18 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		// A crash stays a failure even where the document blesses a nonzero exit.
 		lr.Status = StatusVerified
 		lr.Detail = fmt.Sprintf("exit %d is documented behavior", o.code)
-	case documentedNonzeroCode(o.code) && shownInOutput(l.Shown, o.output):
+	case documentedNonzeroCode(o.code) && shownInOutput(l.Shown, o.output) &&
+		(!crashed(o.output) || crashed(strings.Join(l.Shown, "\n"))):
 		// The document shows the output under the command and the tool printed
 		// it, so the nonzero exit is the outcome the document describes.
 		lr.Status = StatusVerified
 		lr.Detail = fmt.Sprintf("exit %d is documented behavior: the document shows this output",
 			o.code)
-	case withheldInOutput(o) != "":
+	case withheldInOutput(o, said) != "":
 		// The tool named a file of the checkout as missing, and kibble is why:
 		// it was never sent. A crash that says so is no different, so this is read
 		// before the crashes.
-		lr = withheldResult(lr, withheldInOutput(o), tail)
+		lr = withheldResult(lr, withheldInOutput(o, said), tail)
 	case crashed(o.output) && crashWantsInput(o.output):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonInteractive
@@ -130,8 +139,8 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusFail
 		lr.Detail = fmt.Sprintf("crashed with exit %d: %s", o.code, tail)
 		lr.sig, lr.sigLine, _ = findSignature(lr.Cmd, o)
-	case o.code == 127 || reNoExec.MatchString(o.output) ||
-		missingCommandName(lr.Cmd, o.output) != "":
+	case o.code == 127 || reNoExec.MatchString(said) ||
+		missingCommandName(lr.Cmd, said) != "":
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
 		lr.Detail = "invokes a command the container lacks: " + tail
@@ -143,7 +152,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonNoDataExpected
 		lr.Detail = fmt.Sprintf("exit %d is the documented not-found code", o.code)
-	case reGitNoHistory.MatchString(o.output):
+	case reGitNoHistory.MatchString(said):
 		// git speaking from outside the tool, with the same standing as the
 		// shell's 127. The session's repository is one kibble initialized
 		// with no commits, so a tool that reads history finds none, and the
@@ -152,7 +161,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "needs git history, and the session's repository is one kibble made " +
 			"with none: " + tail
-	case reGitNoRemote.MatchString(o.output):
+	case reGitNoRemote.MatchString(said):
 		// The same standing again: kibble's repository has no remotes either.
 		// git's last line here is a usage hint, so the detail does not quote it.
 		lr.Status = StatusBlocked
@@ -166,15 +175,15 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		// A name the line writes and the repository lacks. Read before the rule
 		// for refs kibble cannot settle, which covers the same wordings.
 		lr = convictOrBlock(lr, o, tail)
-	case reNotBuiltIn.MatchString(o.output):
+	case reNotBuiltIn.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
 		lr.Detail = "needs a build feature this install does not include: " + tail
-	case reMissingBinary.MatchString(o.output):
+	case reMissingBinary.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
 		lr.Detail = "names a program absent from PATH: " + tail
-	case reMissingDep.MatchString(o.output):
+	case reMissingDep.MatchString(said):
 		// A tool says "is not installed" about a system package the container
 		// lacks and about its own plugins alike. The first is the container's
 		// gap and the second is a step the document never wrote down, and the
@@ -182,55 +191,55 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingDependency
 		lr.Detail = "reports something not installed, which may be the container or a missing step: " + tail
-	case reNestedNotFound.MatchString(o.output):
+	case reNestedNotFound.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
 		lr.Detail = "ran a command the container lacks, reported by the tool that invoked it: " + tail
-	case reToolCannotStart.MatchString(o.output):
+	case reToolCannotStart.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
 		lr.Detail = "ran a command the container lacks, reported by the tool that invoked it: " + tail
-	case reTTYErr.MatchString(o.output):
+	case reTTYErr.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonInteractive
 		lr.Detail = "needs a terminal, which the container lacks"
-	case reOtherArch.MatchString(o.output):
+	case reOtherArch.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonOtherPlatform
 		lr.Detail = "needs an architecture the container does not have: " + tail
-	case undocumentedSetting(settingLines(o.output), documented) != "":
+	case undocumentedSetting(settingLines(said), documented) != "":
 		// The tool named a setting the document never mentions, so the reader
 		// is not missing an account, they are missing a step nobody wrote down.
 		lr.Status = StatusGap
 		lr.Detail = fmt.Sprintf("needs %s, which no documented step sets: %s",
-			undocumentedSetting(settingLines(o.output), documented), tail)
-	case missingSettingLine(settingLines(o.output)):
+			undocumentedSetting(settingLines(said), documented), tail)
+	case missingSettingLine(settingLines(said)):
 		// The document names this setting, so supplying it is the reader's
 		// job and the container simply cannot.
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "needs a setting the reader supplies: " + tail
-	case documentedConfigKey(settingLines(o.output), documented) != "":
+	case documentedConfigKey(settingLines(said), documented) != "":
 		// The tool named a configuration key it needs, and the documents set
 		// that key in a file the reader edits, which no shell line writes.
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = fmt.Sprintf("needs %s, a configuration key the documents set in a file the reader edits: %s",
-			documentedConfigKey(settingLines(o.output), documented), tail)
-	case reCredErr.MatchString(o.output):
+			documentedConfigKey(settingLines(said), documented), tail)
+	case reCredErr.MatchString(said):
 		// A refusal is a refusal. Whether the reader is missing an account or
 		// the document names the wrong resource produces the same 403, and
 		// this rule cannot tell which, so it settles neither.
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonNeedsCredentials
 		lr.Detail = "was refused, which may be missing credentials or a wrong argument: " + tail
-	case reNetErr.MatchString(o.output):
+	case reNetErr.MatchString(said):
 		// The container runs no services, and a document may also name a port
 		// nothing was ever going to serve. Both refuse the connection.
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingDependency
 		lr.Detail = "could not reach a service, which the container may lack or the document may misname: " + tail
-	case reNoChange.MatchString(o.output):
+	case reNoChange.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonNoDataExpected
 		lr.Detail = "changed nothing, since the session cannot approve it: " + tail
@@ -254,7 +263,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Reason = ReasonNoOutputNonzero
 		lr.Detail = "exited 126 without output, and a shell that cannot run a command says so, " +
 			"so the program chose this code and gave no reason"
-	case reUnresolvedRef.MatchString(o.output):
+	case reUnresolvedRef.MatchString(said):
 		// Neither a pass nor a break. The install machinery worked and told
 		// kibble the ref is absent, which settles nothing about whether the
 		// document is wrong or is showing the reader where to put their own.
@@ -262,38 +271,38 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "names a git ref this repository does not have, which a document writes " +
 			"both as a placeholder the reader replaces and as a ref that moved: " + tail
-	case registeredDetail(lr.Cmd, o.output) != "":
+	case registeredDetail(lr.Cmd, said) != "":
 		// The tool said it has no preset, plugin, or similar by that name, or
 		// none at all. The reader defines those first. A name the command never
 		// passed came from the tool's defaults, its environment, or the reader's
 		// configuration, none of which is the document's claim.
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
-		lr.Detail = registeredDetail(lr.Cmd, o.output) + ": " + tail
-	case reRemoteConfig.MatchString(o.output):
+		lr.Detail = registeredDetail(lr.Cmd, said) + ": " + tail
+	case reRemoteConfig.MatchString(said):
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "names a remote or configuration section the reader configures first: " + tail
-	case reConfigLoad.MatchString(o.output):
+	case reConfigLoad.MatchString(said):
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "could not load a configuration, which the reader's project supplies: " + tail
-	case reReaderConfig.MatchString(o.output):
+	case reReaderConfig.MatchString(said):
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "points to a configuration entry the reader writes first: " + tail
-	case reWantsPath.MatchString(o.output) && bareOperandAfterSub(lr.Cmd) != "":
+	case reWantsPath.MatchString(said) && bareOperandAfterSub(lr.Cmd) != "":
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "passed " + bareOperandAfterSub(lr.Cmd) +
 			" where the tool wanted a path, a name the reader defines in configuration: " + tail
-	case reNothingSearched.MatchString(o.output):
+	case reNothingSearched.MatchString(said):
 		// Not a skip: the line ran. Not a failure either, since a search that
 		// was handed nothing to read has not tested what the document claims.
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonNoDataExpected
 		lr.Detail = "its filters matched no file in this repository, so the example settled nothing"
-	case reNoData.MatchString(o.output) && !o.resolver:
+	case reNoData.MatchString(said) && !o.resolver:
 		// A project manager that exits nonzero did not run a query that came
 		// back empty: its resolver says "No solution found" when it fails.
 		lr.Status = StatusSkipped
@@ -305,11 +314,11 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonNoDataExpected
 		lr.Detail = "said only \"not found\", which settles nothing about the document"
-	case reEmptyInput.MatchString(o.output):
+	case reEmptyInput.MatchString(said):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonInteractive
 		lr.Detail = "rejected the empty input of the session's stubbed editor"
-	case documentedNonzeroCode(o.code) && reNoInputFiles.MatchString(o.output):
+	case documentedNonzeroCode(o.code) && reNoInputFiles.MatchString(said):
 		// "no input files" is a consumer saying it was handed nothing, which
 		// means the search feeding it matched nothing in this fresh session.
 		// That settles nothing about the document: the same recipe fed by a
@@ -327,7 +336,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Reason = ReasonNoDataExpected
 		lr.Detail = "the search feeding this pipeline matched nothing in the fresh session, " +
 			"so what ran after it had no input: " + tail
-	case missingFileArg(lr.Cmd, o.output) != "":
+	case missingFileArg(lr.Cmd, said) != "":
 		// The tool asked for a file the command names and the session does
 		// not have. That is the document assuming the reader brings a file,
 		// or forgetting the step that creates it, and either way it is a hole
@@ -335,21 +344,20 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		// how you would search some-utf16-file" earns the same verdict as a
 		// missing setup step: report it, and let a person or the author
 		// settle which it was.
-		lr = settleNamed(lr, missingFileArg(lr.Cmd, o.output), tail, o)
-	case reportedMissing(o.output) != "":
+		lr = settleNamed(lr, missingFileArg(lr.Cmd, said), tail, o)
+	case reportedMissing(said) != "":
 		// The tool named what it lacked and the command never passed it, so
 		// the tool reached for it on its own. See settleMissing.
-		lr = settleMissing(lr, reportedMissing(o.output), tail, o)
-	case (o.cwd == sessionRepoDir || o.member) && o.ownProject && !reUsageError.MatchString(o.output):
+		lr = settleMissing(lr, reportedMissing(said), tail, o)
+	case (o.cwd == sessionRepoDir || o.member) && o.ownProject && !refusesUsage(o.output):
 		// A project manager run in the checkout read the checkout's own
-		// project, so it failed on what that project holds. Only a vocabulary
-		// error, a flag or subcommand the tool does not know, is the tool's
-		// own answer to the line as written.
+		// project, so it failed on what that project holds. Only a parser's
+		// refusal is the tool's own answer to the line as written.
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonCheckoutState
 		lr.Detail = fmt.Sprintf("ran in the repository's own checkout, whose project this "+
 			"command read, so the claim was not tested as written: exited %d: %s", o.code, tail)
-	case o.cwd == sessionRepoDir && reAlreadyExists.MatchString(o.output):
+	case o.cwd == sessionRepoDir && reAlreadyExists.MatchString(said):
 		// A scaffold command such as uv init refuses because the checkout it
 		// ran in already holds a project. The document meant a fresh
 		// directory, so the claim was not tested as written. Only a nonzero,
@@ -462,10 +470,6 @@ const registeredNouns = "preset|profile|alias|plugin|group|context|workspace|pro
 	"|registry|template|theme"
 
 var (
-	// reUsageError matches a tool rejecting the words of the command itself.
-	reUsageError = regexp.MustCompile(`(?i)\b(unexpected|unrecognized|unknown|invalid) ` +
-		`(argument|flag|option|subcommand|command)\b|flag provided but not defined` +
-		`|no such option:?\s+['"]?-`)
 	// reAlreadyExists matches a scaffold command refusing because its target
 	// is already there.
 	reAlreadyExists = regexp.MustCompile(`(?i)already (initiali[sz]ed|exists?)`)

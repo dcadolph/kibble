@@ -36,6 +36,13 @@ type Cmd struct {
 	// value kibble cannot know without running it, in an argument or in an
 	// assignment prefixing the command.
 	Expanded bool
+	// Globbed marks a command with an unquoted pattern in an argument, which
+	// the shell replaces with however many files match it.
+	Globbed bool
+	// Discarded marks a command whose failure the line throws away: one that
+	// another command follows after a semicolon or a newline, or one with only
+	// `true`, `:`, `exit 0`, `echo`, or `printf` after its `||`.
+	Discarded bool
 }
 
 // Span is the byte range one word covers in a line.
@@ -117,6 +124,8 @@ func Parse(cmd string) (Line, bool) {
 		}
 	}
 	simple := 0
+	thrown := map[*syntax.CallExpr]bool{}
+	markDiscarded(file.Stmts, false, thrown)
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch n := node.(type) {
 		case *syntax.BinaryCmd, *syntax.Subshell, *syntax.IfClause, *syntax.ForClause,
@@ -148,7 +157,7 @@ func Parse(cmd string) (Line, bool) {
 			line.Cmds = append(line.Cmds, c)
 		case *syntax.CallExpr:
 			simple++
-			c := Cmd{}
+			c := Cmd{Discarded: thrown[n]}
 			for _, a := range n.Assigns {
 				if a.Name != nil {
 					c.Assigns = append(c.Assigns, a.Name.Value)
@@ -164,6 +173,7 @@ func Parse(cmd string) (Line, bool) {
 				if !literal {
 					c.Expanded = true
 				}
+				c.Globbed = c.Globbed || globbed(w)
 				c.Words = append(c.Words, text)
 				c.Spans = append(c.Spans, Span{Start: int(w.Pos().Offset()), End: int(w.End().Offset())})
 			}
@@ -183,6 +193,72 @@ func Parse(cmd string) (Line, bool) {
 		line.Structured = true
 	}
 	return line, true
+}
+
+// markDiscarded records in out every simple command of a list whose failure
+// the line throws away. last says whether the failure of the list's final
+// statement is thrown away by what encloses it. A command inside a loop or a
+// conditional is never recorded.
+func markDiscarded(stmts []*syntax.Stmt, last bool, out map[*syntax.CallExpr]bool) {
+	for i, s := range stmts {
+		markStmt(s, i < len(stmts)-1 && !s.Background || i == len(stmts)-1 && last, out)
+	}
+}
+
+// markStmt records the simple commands of one statement whose failure is
+// thrown away, where discarded says whether the statement's own failure is.
+func markStmt(s *syntax.Stmt, discarded bool, out map[*syntax.CallExpr]bool) {
+	switch c := s.Cmd.(type) {
+	case *syntax.CallExpr:
+		out[c] = discarded
+	case *syntax.Subshell:
+		markDiscarded(c.Stmts, discarded, out)
+	case *syntax.Block:
+		markDiscarded(c.Stmts, discarded, out)
+	case *syntax.BinaryCmd:
+		left := discarded
+		if c.Op == syntax.OrStmt {
+			// A real command after || is the document handling the failure
+			// itself, whatever follows the pair.
+			left = onlySucceeds(c.Y)
+		}
+		markStmt(c.X, left, out)
+		markStmt(c.Y, discarded, out)
+	}
+}
+
+// onlySucceeds reports whether a statement does nothing but succeed, so its
+// place after || throws a failure away rather than answering it.
+func onlySucceeds(s *syntax.Stmt) bool {
+	c, ok := s.Cmd.(*syntax.CallExpr)
+	if !ok || len(c.Args) == 0 {
+		return false
+	}
+	name, _ := wordText(c.Args[0])
+	switch name {
+	case "true", ":", "echo", "printf":
+		return true
+	case "exit":
+		if len(c.Args) != 2 {
+			return false
+		}
+		code, _ := wordText(c.Args[1])
+		return code == "0"
+	}
+	return false
+}
+
+// reGlob matches a pattern character no backslash escapes.
+var reGlob = regexp.MustCompile(`(?:^|[^\\])[*?\[]`)
+
+// globbed reports whether a word holds an unquoted file pattern.
+func globbed(w *syntax.Word) bool {
+	for _, part := range w.Parts {
+		if lit, ok := part.(*syntax.Lit); ok && reGlob.MatchString(lit.Value) {
+			return true
+		}
+	}
+	return false
 }
 
 // wordText renders one shell word as the value it will have, and reports

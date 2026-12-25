@@ -582,6 +582,46 @@ func TestFindingFlagNonzeroOK(t *testing.T) {
 	}
 }
 
+// TestNonzeroShown checks that only a nonzero exit stated for a line itself is marked shown, so
+// neither check mode nor a note on another line can bless a refused flag.
+func TestNonzeroShown(t *testing.T) {
+	t.Parallel()
+	owner := &config.ExamplesConfig{Steps: []config.StepRule{{Match: "tool run", NonzeroOK: true}}}
+	tests := []struct {
+		Markdown string
+		Config   *config.ExamplesConfig
+		Want     []bool
+	}{{ // Test 0: A note marks its own line and not the one it spreads to.
+		Markdown: "```sh\n# exits non-zero when it finds any\ntool run\n```\ntext\n```sh\ntool run\n```\n",
+		Want:     []bool{true, false},
+	}, { // Test 1: A check-mode flag is an inference.
+		Markdown: "```sh\ntool run --check\n```\n", Want: []bool{false},
+	}, { // Test 2: A finding subcommand is an inference.
+		Markdown: "```sh\ntool check .\n```\n", Want: []bool{false},
+	}, { // Test 3: The owner's configuration states it.
+		Markdown: "```sh\ntool run\n```\n", Config: owner, Want: []bool{true},
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			plan := BuildPlan("repo", "", test.Markdown, []string{"tool"}, nil, test.Config,
+				testRecognizer())
+			var got []bool
+			for _, s := range plan.Steps {
+				for _, l := range s.Lines {
+					if !l.NonzeroOK {
+						t.Errorf("%s: NonzeroOK = false", l.Cmd)
+					}
+					got = append(got, l.NonzeroShown)
+				}
+			}
+			if diff := cmp.Diff(test.Want, got); diff != "" {
+				t.Errorf("NonzeroShown mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // TestPlanRecordsUnrunBlocks checks that the commands of a block the plan
 // leaves out are recorded, so a failure asking for one can be read as a step
 // the session could not take, and that a block the plan runs records nothing.
