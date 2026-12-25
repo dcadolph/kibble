@@ -360,7 +360,7 @@ func newRemoteRepo(t *testing.T, origin string) string {
 	if origin == "" {
 		return dir
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", origin}} {
+	for _, args := range [][]string{{"init", "-q"}, {"config", "remote.origin.url", origin}} {
 		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
@@ -376,22 +376,30 @@ func TestRepoRemotes(t *testing.T) {
 		Origin      string
 		Clones      []string
 		WantRemotes map[string]string
+		WantNotes   []string
 	}{{ // Test 0: a GitHub SSH origin becomes HTTPS, under the name the origin gives.
 		Origin:      "git@github.com:owner/repo.git",
 		WantRemotes: map[string]string{"repo": "https://github.com/owner/repo.git"},
-	}, { // Test 1: no origin falls back to the documented clone.
-		Clones:      []string{"https://github.com/owner/clone.git"},
-		WantRemotes: map[string]string{"proj": "https://github.com/owner/clone.git"},
-	}, { // Test 2: no origin and no clone step gives no entry.
-	}, { // Test 3: an SSH origin outside GitHub gives no entry.
-		Origin: "git@gitlab.com:owner/repo.git",
+	}, { // Test 1: with no origin, the address the document clones is never called.
+		Clones:    []string{"https://github.com/owner/clone.git"},
+		WantNotes: []string{"proj: no origin remote, so releases were not checked"},
+	}, { // Test 2: a repository with nothing to check gets no note either.
+	}, { // Test 3: an SSH origin outside GitHub is not called, and the note says so.
+		Origin:    "git@gitlab.com:owner/repo.git",
+		Clones:    []string{"https://github.com/owner/clone.git"},
+		WantNotes: []string{"proj: its origin remote is not an HTTPS address, so releases were not checked"},
 	}, { // Test 4: the origin wins over a documented clone.
 		Origin:      "https://github.com/owner/origin.git",
 		Clones:      []string{"https://github.com/owner/clone.git"},
 		WantRemotes: map[string]string{"origin": "https://github.com/owner/origin.git"},
-	}, { // Test 5: a GitHub SSH clone step becomes HTTPS.
-		Clones:      []string{"git@github.com:owner/clone.git"},
-		WantRemotes: map[string]string{"proj": "https://github.com/owner/clone.git"},
+	}, { // Test 5: an origin that names a remote helper is never called.
+		Origin:    "ext::sh -c touch% /tmp/x",
+		Clones:    []string{"https://github.com/owner/clone.git"},
+		WantNotes: []string{"proj: its origin remote is not an HTTPS address, so releases were not checked"},
+	}, { // Test 6: an origin shaped like an option is never called.
+		Origin:    "--upload-pack=touch /tmp/x",
+		Clones:    []string{"https://github.com/owner/clone.git"},
+		WantNotes: []string{"proj: its origin remote is not an HTTPS address, so releases were not checked"},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -402,7 +410,10 @@ func TestRepoRemotes(t *testing.T) {
 			for _, c := range test.Clones {
 				steps = append(steps, InstallStep{Repo: name, Kind: "git-clone", Module: c})
 			}
-			got := repoRemotes([]string{dir}, steps)
+			got, notes := repoRemotes([]string{dir}, steps)
+			if diff := cmp.Diff(test.WantNotes, notes, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("notes mismatch (-want +got):\n%s", diff)
+			}
 			if diff := cmp.Diff(test.WantRemotes, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}

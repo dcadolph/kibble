@@ -145,7 +145,10 @@ func main() {
 		}
 	}
 
-	tags := startTagLookup(ctx, paths, steps)
+	tags, notes := startTagLookup(ctx, paths, steps)
+	for _, n := range notes {
+		fmt.Fprintln(os.Stderr, "kibble: "+printableText(n, os.Getenv("GITHUB_ACTIONS") == "true"))
+	}
 	results := runAll(ctx, runner, steps, cfg.Workers)
 	if ctx.Err() != nil {
 		fmt.Fprintln(os.Stderr, "kibble: interrupted")
