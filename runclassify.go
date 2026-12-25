@@ -193,6 +193,12 @@ func convictOutput(res Result, step InstallStep, tail []string, code int) Result
 			code, buildFailLine(tail))
 		return res
 	}
+	if ok && sig == evidence.Crash && reTTYErr.MatchString(out) {
+		// Some programs panic to say that they need a terminal, as genact does.
+		res.Status, res.Reason = StatusBlocked, ReasonInteractive
+		res.Detail = "needs a terminal, which the container lacks: " + line
+		return res
+	}
 	if !ok {
 		res.Status = StatusBlocked
 		res.Reason = ReasonNoEvidence

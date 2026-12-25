@@ -762,7 +762,8 @@ command as a comment, which the tool then printed, is documented behavior as wel
 nonzero ordinary exit whose output contains a shown line of at least twelve characters,
 with or without its leading program prefix, is `VERIFIED`, and the match needs the tool to
 have said it, not a resemblance. Shown output does not cover a crash
-unless it shows the crash. Nor does check mode bless a refusal: a tool that rejected its
+unless it shows the crash. An install that crashes and says it needs a terminal, as genact
+does when it cannot read the width, is `BLOCKED` with the reason `interactive`. Nor does check mode bless a refusal: a tool that rejected its
 own flag never ran the check. Only a nonzero exit stated for that very line does, by a note
 on it, an error shown under it, or the owner's `.kibble.yml`. A check-mode flag applies
 to its own line, while a documented note such as "exits non-zero if it finds any"
