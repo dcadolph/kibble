@@ -349,11 +349,11 @@ code no document calls expected, such as a death by signal or a 126 that printed
 something. A 126 that printed nothing is `BLOCKED` with the reason `no-output-nonzero`:
 a shell that cannot run a command says so, so the program chose that code and gave no
 reason. It still fails when the line hides its own errors, as with `2>/dev/null`, since
-the shell's reason may be what was hidden. An example line that exits 128 with a line
-starting `fatal: ` is git speaking, and is read like any exit from 1 to 125: git uses
+the shell's reason may be what was hidden. An example line or an install that exits 128 with a
+line starting `fatal: ` is git speaking, and is read like any exit from 1 to 125: git uses
 that code for every error it reports, and a tool that wraps git passes it on. A ref git
 cannot find convicts only in a clone the document made that holds its whole history,
-since kibble's own repository has no refs to find. A fault signal
+since kibble's own repository, or a clone of it, has no refs to find. A fault signal
 (SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE) reads as a crash. A scoreboard of hand-judged
 verdicts gates every change to the catalog: a change ships only if it loses no real
 failure.
@@ -675,7 +675,11 @@ of "to be", at most three words back with no punctuation between, so "this repos
 public, it's private" still says access is limited. The clone is `BLOCKED` as well when it
 names the checkout's own GitHub origin, since that is someone checking their own private
 repository. Every other refused clone is a `FAIL`: the repository is private or gone, and
-the docs do not say access is needed. A submodule's refusal is not read this way.
+the docs do not say access is needed.
+
+A submodule's refusal is not read this way. Its address is in the other repository's
+`.gitmodules` and not in the document, so an install that stopped on one is `BLOCKED` with the
+reason `needs-credentials`, whatever its exit, and the detail names the submodule.
 
 A build that cannot find a system library is `BLOCKED` with the reason `missing-dependency`
 when the same document installs that library with a system package command somewhere else.

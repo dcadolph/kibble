@@ -154,7 +154,9 @@ func convictBuild(res Result, step InstallStep, tail []string, code int) Result 
 // is blocked otherwise. A recipe that stopped on a prompt or a terminal check
 // carries none. An exit code no document calls expected, such as 126 or a
 // death by signal, keeps the exit as the verdict, since kibble cannot tell a
-// real failure from a false one there.
+// real failure from a false one there. A 128 with a line from git is not such
+// a code: git gives it for every error it reports, a host that would not answer
+// included.
 func convictOutput(res Result, step InstallStep, tail []string, code int) Result {
 	cmd := strings.Join(append([]string{step.Raw}, step.Block...), "\n")
 	urls, hosts := evidence.Literals(cmd)
@@ -162,8 +164,10 @@ func convictOutput(res Result, step InstallStep, tail []string, code int) Result
 	if step.Binary != "" {
 		doc.Tools = []string{step.Binary}
 	}
-	sig, line, ok := evidence.Find(strings.Join(tail, "\n"), cmd, doc)
-	if !ok && !documentedNonzeroCode(code) {
+	out := strings.Join(tail, "\n")
+	sig, line, ok := evidence.Find(out, cmd, doc)
+	res.gitExit = code == 128 && reGitFatal.MatchString(out)
+	if !ok && !documentedNonzeroCode(code) && !res.gitExit {
 		res.Status = StatusFail
 		res.Detail = fmt.Sprintf("the install exited %d, a code no document calls expected: %s",
 			code, buildFailLine(tail))

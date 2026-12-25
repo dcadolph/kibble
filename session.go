@@ -404,16 +404,19 @@ fi
 
 // writeHistoryProbe asks, after a line that exited 128, whether the shell
 // stands in a clone that holds its whole history: a repository with an origin,
-// a commit, and nothing cut off, that is not one kibble made. Only there does a
-// ref git cannot find say anything about the document. Everywhere else the
+// a commit, and nothing cut off, that is not one kibble made or a clone of one.
+// A repository kibble restored holds only the history of HEAD, so another
+// branch is missing there because kibble left it out. Only in a real clone does
+// a ref git cannot find say anything about the document. Everywhere else the
 // marker is left out.
 func writeHistoryProbe(b *strings.Builder, step string, i int) {
 	fmt.Fprintf(b, `if [ "$(__pipecode "${__ps[@]}")" -eq 128 ]; then
-  case "$(git rev-parse --show-toplevel 2>/dev/null)" in ''|%s|%s) ;; *)
-    if git config --get remote.origin.url >/dev/null 2>&1 &&
+  case "$(git rev-parse --show-toplevel 2>/dev/null)" in ''|%[1]s|%[2]s) ;; *)
+    if case "$(git config --get remote.origin.url 2>/dev/null)" in
+        ''|%[1]s*|%[2]s*|file://%[1]s*|file://%[2]s*) false ;; esac &&
       git rev-parse -q --verify HEAD >/dev/null 2>&1 &&
       [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = false ]; then
-      printf '`+markerLead+`KIBBLE-HISTORY %s:%d FULL\n'
+      printf '`+markerLead+`KIBBLE-HISTORY %[3]s:%[4]d FULL\n'
     fi ;;
   esac
 fi

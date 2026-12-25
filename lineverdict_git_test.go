@@ -200,6 +200,9 @@ func TestHistoryProbe(t *testing.T) {
 		Setup: "true", Code: 128,
 	}, { // Test 5: any other exit is not asked about.
 		Setup: source + "git clone -q file://$PWD/src c && cd c", Code: 1,
+	}, { // Test 6: a clone of the repository kibble restored lacks what that one lacks.
+		Setup: source + "git clone -q file://$PWD/src c && cd c && git remote set-url origin " + sessionRepoDir,
+		Code:  128,
 	}}
 	var probe strings.Builder
 	writeHistoryProbe(&probe, "b1", 0)
