@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dcadolph/kibble/internal/checkout"
@@ -142,6 +143,9 @@ func checkoutNotes(l *checkout.Listing) []string {
 		out = append(out, fmt.Sprintf("Sent %d %s that .kibble.yml includes: %s.",
 			n, plural(n, "file", "files"), fileNames(l.Included)))
 	}
+	for _, name := range l.Refused {
+		out = append(out, refusedNote(l, name, "sent"))
+	}
 	if len(l.Absent) > 0 {
 		out = append(out, fmt.Sprintf("Did not send %s, which .kibble.yml includes and "+
 			"which is not a plain file in the checkout.", fileNames(l.Absent)))
@@ -166,12 +170,12 @@ func fileNames(names []string) string {
 	return strings.Join(out, ", ")
 }
 
-// leftOutLines returns the checkout notes of every repository in results, each
-// under the repository's name.
+// leftOutLines returns the checkout and document notes of every repository in
+// results, each under the repository's name.
 func leftOutLines(results []Result) []string {
 	var out []string
 	for _, r := range results {
-		for _, note := range planNotes(r.Step.plan) {
+		for _, note := range slices.Concat(planNotes(r.Step.plan), r.Step.gateNotes) {
 			out = append(out, r.Step.Repo+": "+note)
 		}
 	}

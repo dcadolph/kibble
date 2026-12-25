@@ -78,8 +78,9 @@ var docExtensions = map[string]bool{".md": true, ".mdx": true, ".rst": true, ".t
 // readDocSet collects the repository's documentation. It reads the README plus
 // any markdown beside it and under docs/, so a command documented in a
 // reference file counts as covered even when the README stays curated. The
-// readme argument is the file's name within dir, not its text.
-func readDocSet(dir, readme string) docSet {
+// readme argument is the file's name within dir, not its text. gate leaves
+// documents out.
+func readDocSet(dir, readme string, gate *docGate) docSet {
 	var set docSet
 	if dir == "" {
 		return set
@@ -112,6 +113,9 @@ func readDocSet(dir, readme string) docSet {
 		// flag check and doc coverage read.
 		base := strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
 		if skippedDoc(base) || isHistoryDoc(base) {
+			return nil
+		}
+		if rel, err := filepath.Rel(dir, path); err != nil || gate.closed(rel) {
 			return nil
 		}
 		body, err := os.ReadFile(path)
@@ -175,7 +179,7 @@ func docCoverageChecks(results []Result) []Result {
 			out = appendCheck(out, check)
 			continue
 		}
-		docs := readDocSet(r.Step.dir, r.Step.readme)
+		docs := readDocSet(r.Step.dir, r.Step.readme, r.Step.gate)
 		var undocumented, outsideReadme []string
 		for _, c := range cmds {
 			switch {

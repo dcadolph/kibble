@@ -59,6 +59,9 @@ type Listing struct {
 	Unlisted []string
 	// Included are the files the configuration named that are carried.
 	Included []string
+	// Refused are the files the configuration named that need the run's leave,
+	// which it did not give.
+	Refused []string
 	// Absent are the files the configuration named that are not there to carry.
 	Absent []string
 	// Err is why no file may be sent, nil when some may.
@@ -71,17 +74,28 @@ type Listing struct {
 	included Set
 }
 
+// Options is what a run asks of a listing beyond what git answers.
+type Options struct {
+	// Include names files the repository's configuration asks for.
+	Include []string
+	// SendIgnored carries an included file although git ignores it or its name
+	// says it holds a secret. The configuration is part of the checkout, so
+	// whoever wrote it cannot give this leave.
+	SendIgnored bool
+	// Skip holds directory names the caller never sends, whose untracked
+	// contents are left unread.
+	Skip map[string]bool
+}
+
 // List asks git which files of the checkout at dir a session may receive: the
 // ones git tracks, and the untracked ones it does not ignore and whose names
-// do not say they hold a secret. include names files carried whatever git says
-// of them. skip holds directory names the caller never sends, whose untracked
-// contents are left unread.
-func List(dir string, include []string, skip map[string]bool) *Listing {
+// do not say they hold a secret.
+func List(dir string, opts Options) *Listing {
 	l := &Listing{Dir: dir, carried: newSet(), tracked: newSet(), included: newSet()}
 	if dir == "" {
 		return l
 	}
-	err := l.ask("", true, skip)
+	err := l.ask("", true, opts.Skip)
 	switch {
 	case err == nil:
 		l.Git = true
@@ -90,7 +104,7 @@ func List(dir string, include []string, skip map[string]bool) *Listing {
 		// outer repository that tracks nothing under dir, as a home directory
 		// kept in git does. That one's ignore rules are not this project's.
 		l.reset()
-		l.walkSecrets(skip)
+		l.walkSecrets(opts.Skip)
 	default:
 		l.reset()
 		set := Tracked(dir)
@@ -101,7 +115,7 @@ func List(dir string, include []string, skip map[string]bool) *Listing {
 		l.Git, l.TrackedOnly = true, true
 		l.carried, l.tracked = set, set
 	}
-	l.include(include)
+	l.include(opts.Include, opts.SendIgnored)
 	for _, names := range [][]string{l.Ignored, l.Secrets, l.Unlisted} {
 		sort.Strings(names)
 	}
@@ -220,13 +234,25 @@ func (l *Listing) walkSecrets(skip map[string]bool) {
 }
 
 // include carries the named files. A name that reaches its file through a link
-// is not carried, since the link may lead out of the checkout.
-func (l *Listing) include(names []string) {
+// is not carried, since the link may lead out of the checkout. A file kept out
+// for what git says of it, or for its name, is carried only when sendIgnored is
+// set.
+func (l *Listing) include(names []string, sendIgnored bool) {
 	for _, name := range names {
 		name = path.Clean(name)
 		if !plainFile(l.Dir, name) {
 			l.Absent = append(l.Absent, name)
 			continue
+		}
+		if !sendIgnored {
+			// A secret in a directory the caller skips was never listed.
+			if SecretName(name) && !l.tracked.Files[name] && l.Why(name) == "" {
+				l.Secrets = append(l.Secrets, name)
+			}
+			if l.Why(name) != "" {
+				l.Refused = append(l.Refused, name)
+				continue
+			}
 		}
 		l.included.add(name)
 		l.carried.add(name)
@@ -269,9 +295,9 @@ func (l *Listing) Named(rel string) bool {
 	return l != nil && l.included.Files[rel]
 }
 
-// Withheld says why the path at rel was left out, in words that follow the
-// path's name, or returns empty when it was not.
-func (l *Listing) Withheld(rel string) string {
+// Why says what kept the path at rel out of the session, in words that follow
+// the path's name, or returns empty when nothing did.
+func (l *Listing) Why(rel string) string {
 	if l == nil {
 		return ""
 	}
@@ -279,19 +305,27 @@ func (l *Listing) Withheld(rel string) string {
 	if l.included.Files[rel] || l.tracked.Files[rel] {
 		return ""
 	}
-	if slices.Contains(l.Secrets, rel) {
-		return "is named like a secret, so it was not sent"
-	}
-	if within(l.Ignored, rel) {
-		return "git ignores, so it was not sent"
-	}
-	if within(l.Unlisted, rel) {
-		return "is in a nested repository git could not list, so it was not sent"
-	}
-	if l.TrackedOnly && !l.Carries(rel, false) && plainFile(l.Dir, rel) {
-		return "git does not track, so it was not sent"
+	switch {
+	case slices.Contains(l.Secrets, rel):
+		return "is named like a secret"
+	case within(l.Ignored, rel):
+		return "git ignores"
+	case within(l.Unlisted, rel):
+		return "is in a nested repository git could not list"
+	case l.TrackedOnly && !l.Carries(rel, false) && plainFile(l.Dir, rel):
+		return "git does not track"
 	}
 	return ""
+}
+
+// Withheld is Why with what came of it, or empty when the path at rel was not
+// left out.
+func (l *Listing) Withheld(rel string) string {
+	why := l.Why(rel)
+	if why == "" {
+		return ""
+	}
+	return why + ", so it was not sent"
 }
 
 // LeftOut returns every path left out of the session, sorted.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -166,9 +167,10 @@ func reportJSON(w io.Writer, results []Result) {
 			Uv: r.Uv, Network: "enabled", Credentials: "none",
 			Synthetic: dedupe(synthetic), RanAt: ranAt,
 		}
+		out.Evidence.Checkout = r.Step.gateNotes
 		if p := r.Step.plan; p != nil {
 			out.Evidence.LeftOut, out.Evidence.Included = p.LeftOut, sentIncludes(p)
-			out.Evidence.Checkout = planNotes(p)
+			out.Evidence.Checkout = slices.Concat(planNotes(p), r.Step.gateNotes)
 			if len(out.Evidence.Included) > 0 {
 				out.Evidence.Credentials = "included files only"
 			}

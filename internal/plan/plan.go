@@ -279,7 +279,7 @@ func BuildPlan(repo, dir, markdown string, binaries []string, installs []PlanIns
 	if cfg != nil {
 		include = cfg.Include
 	}
-	return BuildCheckoutPlan(repo, checkout.List(dir, include, nil), markdown, binaries, installs, cfg, rec)
+	return BuildCheckoutPlan(repo, checkout.List(dir, checkout.Options{Include: include}), markdown, binaries, installs, cfg, rec)
 }
 
 // BuildCheckoutPlan is [BuildPlan] for a checkout already listed, so a

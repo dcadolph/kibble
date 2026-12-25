@@ -58,7 +58,7 @@ func TestReadREADMEFallsBackToDocsTree(t *testing.T) {
 					t.Fatalf("write: %v", err)
 				}
 			}
-			body, name, err := readREADME(dir)
+			body, name, err := readREADME(dir, nil)
 			if test.WantErr {
 				if err == nil {
 					t.Errorf("got %q with no error, want an error", name)

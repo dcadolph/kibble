@@ -175,7 +175,7 @@ func TestCollectNoInstallRoute(t *testing.T) {
 			for name, body := range test.Files {
 				writeRepoFile(t, dir, name, body)
 			}
-			_, _, problems := collect([]string{dir}, true)
+			_, _, problems := collect([]string{dir}, true, false)
 			var rows []Result
 			for _, p := range problems {
 				if p.Reason == ReasonNoInstallRoute {
@@ -276,7 +276,7 @@ func TestCollectProblems(t *testing.T) {
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			steps, _, problems := collect([]string{test.Dir}, true)
+			steps, _, problems := collect([]string{test.Dir}, true, false)
 			var got []Status
 			for _, p := range problems {
 				got = append(got, p.Status)
@@ -336,7 +336,7 @@ func TestCollectUsageBeyondGo(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			writeRepoFile(t, dir, "README.md", test.Readme)
-			steps, _, problems := collect([]string{dir}, false)
+			steps, _, problems := collect([]string{dir}, false, false)
 			if len(problems) != 0 {
 				t.Fatalf("unexpected problems: %v", problems)
 			}
@@ -536,7 +536,7 @@ func TestReadREADMENameCase(t *testing.T) {
 			if err := os.WriteFile(p, []byte("body"), 0o644); err != nil {
 				t.Fatalf("write: %v", err)
 			}
-			body, name, err := readREADME(dir)
+			body, name, err := readREADME(dir, nil)
 			if err != nil {
 				t.Fatalf("readREADME: %v", err)
 			}

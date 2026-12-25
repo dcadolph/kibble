@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestListGit(t *testing.T) {
 	if err := os.Symlink("/etc/hosts", filepath.Join(dir, "hosts")); err != nil {
 		t.Fatal(err)
 	}
-	l := List(dir, nil, map[string]bool{"node_modules": true, "vendor": true})
+	l := List(dir, Options{Skip: map[string]bool{"node_modules": true, "vendor": true}})
 	if l.Err != nil || !l.Git || l.TrackedOnly {
 		t.Fatalf("listing = git %v, tracked only %v, err %v, want git to answer", l.Git, l.TrackedOnly, l.Err)
 	}
@@ -128,7 +129,8 @@ func TestListInclude(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	l := List(dir, []string{"./.env", "dist/tool", "dev.key", "link", "out/secret", "gone"}, nil)
+	l := List(dir, Options{SendIgnored: true,
+		Include: []string{"./.env", "dist/tool", "dev.key", "link", "out/secret", "gone"}})
 	if diff := cmp.Diff([]string{".env", "README.md", "dev.key", "dist/tool"}, carriedFiles(l)); diff != "" {
 		t.Errorf("carried mismatch (-want +got):\n%s", diff)
 	}
@@ -166,7 +168,7 @@ func TestListNested(t *testing.T) {
 	writeFiles(t, inner, "a.go", ".env", "token")
 	git(t, inner, "add", "-f", "a.go", ".env", ".gitignore")
 	git(t, inner, "commit", "-qm", "init")
-	l := List(dir, nil, nil)
+	l := List(dir, Options{})
 	want := []string{".gitmodules", "inner/.gitignore", "inner/a.go", "main.go", "third/lib/.gitignore",
 		"third/lib/lib.go", "third/lib/new.go", "third/lib/testdata/.env"}
 	if diff := cmp.Diff(want, carriedFiles(l)); diff != "" {
@@ -179,11 +181,43 @@ func TestListNested(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "third/lib/.git")); err != nil {
 		t.Fatal(err)
 	}
-	if l = List(dir, nil, nil); l.Carries("third/lib/lib.go", false) {
+	if l = List(dir, Options{}); l.Carries("third/lib/lib.go", false) {
 		t.Error("a submodule git cannot be asked about was carried")
 	}
 	if diff := cmp.Diff([]string{"third/lib/"}, l.Unlisted); diff != "" {
 		t.Errorf("unlisted mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestListIncludeRefused checks that without the run's leave a named file is
+// sent only when git tracks it or nothing keeps it out, and is still named as
+// left out otherwise.
+func TestListIncludeRefused(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t, "README.md", ".env")
+	writeFile(t, dir, ".git/info/exclude", "notes.txt\n")
+	writeFiles(t, dir, "notes.txt", "dev.key", "wip.go", "node_modules/x.pem")
+	include := []string{".env", "notes.txt", "dev.key", "wip.go", "node_modules/x.pem"}
+	l := List(dir, Options{Include: include, Skip: map[string]bool{"node_modules": true}})
+	if diff := cmp.Diff([]string{".env", "README.md", "wip.go"}, carriedFiles(l)); diff != "" {
+		t.Errorf("carried mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{".env", "wip.go"}, l.Included); diff != "" {
+		t.Errorf("included mismatch (-want +got):\n%s", diff)
+	}
+	refused := []string{"notes.txt", "dev.key", "node_modules/x.pem"}
+	if diff := cmp.Diff(refused, l.Refused); diff != "" {
+		t.Errorf("refused mismatch (-want +got):\n%s", diff)
+	}
+	for _, name := range refused {
+		if l.Why(name) == "" || l.Carries(name, false) || !slices.Contains(l.LeftOut(), name) {
+			t.Errorf("%s: why %q, carried %v, want it left out and named", name, l.Why(name), l.Carries(name, false))
+		}
+	}
+	plain := t.TempDir()
+	writeFiles(t, plain, ".env", "main.go")
+	if l := List(plain, Options{Include: []string{".env"}}); l.Carries(".env", false) || len(l.Refused) != 1 {
+		t.Errorf("without git: refused %v, want .env refused", l.Refused)
 	}
 }
 
@@ -195,7 +229,8 @@ func TestListWithoutGit(t *testing.T) {
 	writeFile(t, outer, ".gitignore", "*\n")
 	for testNum, dir := range []string{t.TempDir(), filepath.Join(outer, "src", "tool")} {
 		writeFiles(t, dir, "main.go", ".env", "deep/id_rsa", "deep/id_map.go", "node_modules/a.pem")
-		l := List(dir, []string{"deep/id_rsa"}, map[string]bool{"node_modules": true})
+		l := List(dir, Options{SendIgnored: true, Include: []string{"deep/id_rsa"},
+			Skip: map[string]bool{"node_modules": true}})
 		if l.Git || l.Err != nil {
 			t.Errorf("test %d: git %v, err %v, want a directory git was not asked about", testNum, l.Git, l.Err)
 		}
@@ -219,7 +254,7 @@ func TestListGitFails(t *testing.T) {
 	dir := newRepo(t, "main.go")
 	writeFiles(t, dir, "untracked.go")
 	writeFile(t, dir, ".git/config", "[core]\n\trepositoryformatversion = 99\n")
-	l := List(dir, nil, nil)
+	l := List(dir, Options{})
 	if !l.TrackedOnly || l.Err != nil {
 		t.Fatalf("tracked only %v, err %v, want the index to answer", l.TrackedOnly, l.Err)
 	}
@@ -232,7 +267,7 @@ func TestListGitFails(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, ".git", "index")); err != nil {
 		t.Fatal(err)
 	}
-	if l = List(dir, nil, nil); !errors.Is(l.Err, ErrList) || l.Carries("main.go", false) {
+	if l = List(dir, Options{}); !errors.Is(l.Err, ErrList) || l.Carries("main.go", false) {
 		t.Errorf("err = %v, want %v and nothing carried", l.Err, ErrList)
 	}
 }
@@ -248,7 +283,7 @@ func TestListRunsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	git(t, dir, "config", "core.fsmonitor", hook)
-	if l := List(dir, nil, nil); !l.Git {
+	if l := List(dir, Options{}); !l.Git {
 		t.Fatalf("listing failed: %v", l.Err)
 	}
 	if exists(ran) {

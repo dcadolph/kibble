@@ -45,6 +45,11 @@ type InstallStep struct {
 	plan *kplan.Plan
 	// dir is the local repo path an example step streams into its session.
 	dir string
+	// gate says which of the checkout's documents are read, nil for all.
+	gate *docGate
+	// gateNotes says which documents were left unread, on the one row that
+	// reports it for its checkout.
+	gateNotes []string
 	// nameFrom says where the repository's name came from, so a report can
 	// show it: "origin github.com/owner/name" or "directory".
 	nameFrom string

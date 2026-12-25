@@ -168,7 +168,7 @@ func TestCollectOwnedInstalls(t *testing.T) {
 				}
 				writeRepoFile(t, filepath.Dir(p), filepath.Base(p), body)
 			}
-			steps, plans, problems := collect([]string{dir}, true)
+			steps, plans, problems := collect([]string{dir}, true, false)
 			if len(problems) != 0 {
 				t.Fatalf("unexpected problems: %v", problems)
 			}
@@ -247,7 +247,7 @@ func TestCollectLocalNpmLibrary(t *testing.T) {
 			}
 			writeRepoFile(t, dir, "package.json", test.Manifest)
 			writeRepoFile(t, dir, "README.md", test.Readme)
-			steps, plans, problems := collect([]string{dir}, true)
+			steps, plans, problems := collect([]string{dir}, true, false)
 			var installs []string
 			for _, s := range steps {
 				if s.Run && pkgKinds[s.Kind].Ecosystem != "" {
@@ -392,7 +392,7 @@ func TestCollectLocalNpmTool(t *testing.T) {
 			if test.Install != "" {
 				writeRepoFile(t, dir, "INSTALL.md", test.Install)
 			}
-			steps, plans, problems := collect([]string{dir}, true)
+			steps, plans, problems := collect([]string{dir}, true, false)
 			var installs []string
 			for _, s := range steps {
 				if s.Run && pkgKinds[s.Kind].Ecosystem != "" {

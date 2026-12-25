@@ -277,8 +277,8 @@ the checkout's range to decide. Each package and version is asked for once per r
 ## What the container is, and is not
 
 The clean room is one Linux container on the runner's architecture, with a network and
-no credentials except files your `.kibble.yml` names. That is deliberately narrower than "a new user's machine", and the
-difference matters when reading a green run. Documentation that breaks only on macOS or
+no credentials unless your `.kibble.yml` names the file and you run with `-send-ignored`.
+That is deliberately narrower than "a new user's machine", and the difference matters when reading a green run. Documentation that breaks only on macOS or
 Windows, only against musl, only behind a corporate proxy or CA bundle, only on another
 CPU architecture, or only with a private registry configured, is documentation this
 environment cannot speak to either way. kibble answers one question well, whether the

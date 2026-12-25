@@ -357,7 +357,7 @@ func sessionSpec(plan *kplan.Plan, dir string) treeSpec {
 	}
 	files := plan.Checkout
 	if files == nil {
-		files = checkout.List(dir, nil, tarSkipDirs)
+		files = checkout.List(dir, checkout.Options{Skip: tarSkipDirs})
 	}
 	if whole := checkoutTree.of(files); fromCheckout(plan) && treeFits(dir, whole) {
 		return whole
