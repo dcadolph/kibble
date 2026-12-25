@@ -193,6 +193,10 @@ type PlanLine struct {
 	Unplanned string `json:"unplanned,omitempty"`
 	// NonzeroOK accepts a nonzero exit as documented behavior.
 	NonzeroOK bool `json:"nonzeroOk,omitempty"`
+	// NonzeroShown marks a nonzero exit the document or the configuration
+	// states for this very line, rather than one inferred from check mode or
+	// from a note on another line of the same subcommand.
+	NonzeroShown bool `json:"nonzeroShown,omitempty"`
 	// Shown is the output the document shows for this line, as the comment
 	// lines directly under it in its block, without the leading #. The verdict
 	// accepts a nonzero exit only when the tool printed one of them.
@@ -615,16 +619,16 @@ func (pl *planner) addBlock(block docblock.Block) {
 		line.Restricted = strings.Contains(flat, "://") &&
 			docblock.AccessLimited(block, max(0, line.Line-block.Line))
 		if reNonzeroNote.MatchString(docblock.TrailingComment(flat)) {
-			line.NonzeroOK = true
+			line.NonzeroOK, line.NonzeroShown = true, true
 		} else if nonzero {
-			line.NonzeroOK = true
+			line.NonzeroOK, line.NonzeroShown = true, true
 			nonzero = false
 		}
 		if _, sub := InvokedBinary(flat, pl.binaries); pl.findingSubs[sub] {
 			line.NonzeroOK = true
 		}
 		if shownErr[strings.TrimSpace(flat)] {
-			line.NonzeroOK = true
+			line.NonzeroOK, line.NonzeroShown = true, true
 		}
 		pl.synthetic, pl.need, pl.withheld = nil, "", false
 		line.Skip, line.SkipReason, line.Gap = pl.skipReason(ln, flat)

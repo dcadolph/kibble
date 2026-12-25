@@ -40,7 +40,8 @@ a private page git ignores stays private. The report says how many were left unr
 
 A document, `.kibble.yml`, a manifest, and a source file are each read through the checkout's
 own directory, so a link that leads outside it is refused. So is an absolute link, a link that
-leaves and comes back, a `docs` entry with `..`, and anything in a `.git` directory. A document
+leaves and comes back, a `docs` entry with `..`, and anything in a `.git` directory. A named
+pipe, a socket, and a device are not opened. A document
 or `.kibble.yml` that is a link to a file kept from the session is refused too, and
 `-send-ignored` allows it only when `docs` names the file itself and not the link. The report
 names the documents it refused, up to five, and counts the rest. When git will not list a checkout and its index cannot be

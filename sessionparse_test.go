@@ -644,14 +644,14 @@ func TestClassifyExampleOwnProject(t *testing.T) {
 		Bin: "pip", Cmd: "pip install nope", Cwd: "/work/repo", Code: 1,
 		Output:     "ERROR: No matching distribution found for nope",
 		WantStatus: StatusBlocked, WantReason: ReasonCheckoutState,
-	}, { // Test 9: rclone with no remotes configured found no data.
+	}, { // Test 9: Remotes are not data a query reads, so rclone having none settles nothing.
 		Bin: "rclone", Cmd: "rclone config", Cwd: "/work/repo", Code: 1,
 		Output:     "No remotes found, make a new one?\nn) New remote\ns) Set configuration password\nq) Quit config",
-		WantStatus: StatusSkipped, WantReason: ReasonNoDataExpected,
-	}, { // Test 10: A replay with no recorded crash found no data.
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
+	}, { // Test 10: A missing crash file is not an empty query either.
 		Bin: "st", Cmd: "st replay Xt9Kp2", Cwd: "/work/repo", Code: 2,
 		Output:     "Error: no crash file found for case ID: Xt9Kp2",
-		WantStatus: StatusSkipped, WantReason: ReasonNoDataExpected,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}, { // Test 11: A query with nothing on that date found no data.
 		Bin: "tool", Cmd: "tool query", Cwd: "/work/repo", Code: 4,
 		Output:     "no entries on 2026-07-11",
@@ -668,12 +668,12 @@ func TestClassifyExampleOwnProject(t *testing.T) {
 		Bin: "uvx", Cmd: "uvx nope-zzz-pkg-kibble", Cwd: "/work/repo", Code: 1,
 		Output:     uvxRun,
 		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
-	}, { // Test 15: witr finding no such process found no data.
+	}, { // Test 15: Nor is a process that is not running.
 		Bin: "witr", Cmd: "witr node", Cwd: "/work/repo", Code: 2,
 		Output: "no running process or service named \"node\"\n\n" +
 			"No matching process or service found. Please check your query or try a different " +
 			"name/port/PID.\nFor usage and options, run: witr --help",
-		WantStatus: StatusSkipped, WantReason: ReasonNoDataExpected,
+		WantStatus: StatusBlocked, WantReason: ReasonNoEvidence,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

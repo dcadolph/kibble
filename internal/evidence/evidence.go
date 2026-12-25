@@ -69,6 +69,9 @@ const (
 	// MissingRepository means the host has no repository at a URL the line
 	// writes.
 	MissingRepository Signature = "missing-repository"
+	// MissingFromArchive means a release archive does not hold a path the
+	// recipe names after unpacking it.
+	MissingFromArchive Signature = "missing-from-archive"
 	// Crash means a program died with a traceback, a panic, or a fatal signal.
 	Crash Signature = "crash"
 )
@@ -94,9 +97,10 @@ var meanings = map[Signature]string{
 	ExpressionSyntax:        "sed rejected the expression the docs write",
 	UninstallableModule: "no one can install the module the docs name: files in it have names " +
 		"the Go module zip refuses, so the fix is renaming those files and tagging a release",
-	MissingRef:        "the docs name a branch or ref the repository does not have",
-	MissingRepository: "the docs clone a repository the host says does not exist",
-	Crash:             "the program crashed",
+	MissingRef:         "the docs name a branch or ref the repository does not have",
+	MissingRepository:  "the docs clone a repository the host says does not exist",
+	MissingFromArchive: "the archive the docs unpack does not hold a path they name",
+	Crash:              "the program crashed",
 }
 
 // Meaning returns the signature's reading in plain words, or empty for a
@@ -138,6 +142,9 @@ type Context struct {
 	// FullHistory reports that the line ran in a clone holding its whole
 	// history, so a ref git cannot find there is one the repository lacks.
 	FullHistory bool
+	// Recipe holds the commands of a release recipe, in order, and is empty for
+	// anything else.
+	Recipe []string
 }
 
 // finder reports the line of output that convicts under one signature, if any.
@@ -165,6 +172,7 @@ var catalog = []struct {
 	{NotFoundURL, notFoundURL},
 	{DNSTypo, dnsTypo},
 	{WrongArchiveFormat, wrongArchive},
+	{MissingFromArchive, missingFromArchive},
 	{DocumentedInputRejected, inputRejected},
 	{BuildError, buildError},
 	{MissingRef, missingRef},

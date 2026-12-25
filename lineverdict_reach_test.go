@@ -207,6 +207,7 @@ func TestFailureAfterStoppedScaffold(t *testing.T) {
 		EarlierDoc string
 		Cmd        string
 		Output     string
+		Refused    string
 		Status     Status
 		Code       int
 		WantStatus Status
@@ -216,7 +217,7 @@ func TestFailureAfterStoppedScaffold(t *testing.T) {
 		WantStatus: StatusBlocked, WantDetail: "follows `goreleaser init`, which the repository's own files stopped",
 	}, { // Test 1: a flag the tool does not know is its answer to the line as written.
 		Earlier: stopped, Cmd: "goreleaser build --single-traget", Output: "unknown flag: --single-traget",
-		WantStatus: StatusFail,
+		Refused: "--single-traget", WantStatus: StatusFail,
 	}, { // Test 2: a crash stands whatever the line read.
 		Earlier: stopped, Cmd: "goreleaser build", Output: "panic: runtime error: nil map\n",
 		WantStatus: StatusFail,
@@ -257,7 +258,8 @@ func TestFailureAfterStoppedScaffold(t *testing.T) {
 			run := &exampleRun{Steps: []exampleStep{
 				{ID: "b1", Doc: test.EarlierDoc, Lines: []lineResult{test.Earlier}},
 				{ID: "b2", Doc: doc, Lines: []lineResult{
-					{Cmd: test.Cmd, Status: test.Status, Code: test.Code, Detail: "exited 1", output: test.Output},
+					{Cmd: test.Cmd, Status: test.Status, Code: test.Code, Detail: "exited 1",
+						output: test.Output, refused: test.Refused},
 				}},
 			}}
 			resolveDependentFailures(run, &kplan.Plan{Binaries: []string{"goreleaser"}})

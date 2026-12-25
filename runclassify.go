@@ -140,13 +140,30 @@ func classify(step InstallStep, out string, dur time.Duration) Result {
 
 // convictBuild settles an install recipe that exited nonzero. Two failures
 // have an answer the document itself gives, a clone it says needs access and a
-// library it installs elsewhere, and both are read before anything convicts.
+// library it installs elsewhere, and both are read before anything convicts. A
+// recipe bash could not parse never ran, and kibble wrote it.
 func convictBuild(res Result, step InstallStep, tail []string, code int) Result {
+	if line := firstLineMatching(tail, reRecipeSyntax); line != "" && !reOwnShell.MatchString(
+		strings.Join(append([]string{step.Raw}, step.Block...), "\n")) {
+		res.Status = StatusError
+		res.Detail = "bash could not read the recipe kibble assembled, so this step has no verdict: " + line
+		return res
+	}
 	if refused, ok := refusedClone(res, step, tail); ok {
 		return refused
 	}
 	return listedLibrary(convictOutput(res, step, tail, code), step, tail)
 }
+
+var (
+	// reRecipeSyntax matches bash failing to read the recipe it was handed,
+	// which is text kibble put together from the document's lines.
+	reRecipeSyntax = regexp.MustCompile(
+		`^bash: (?:-c|eval): line \d+: (?:.*\bsyntax error\b|unexpected EOF while looking for)`)
+	// reOwnShell matches a recipe that hands a script to a shell itself, whose
+	// syntax is the document's.
+	reOwnShell = regexp.MustCompile(`\b(?:ba|da|z)?sh\s+-\w*c\b|\beval\b`)
+)
 
 // convictOutput settles an install recipe that exited nonzero. Like a
 // documented line, the exit alone proves only that the recipe stopped, so it
@@ -161,6 +178,9 @@ func convictOutput(res Result, step InstallStep, tail []string, code int) Result
 	cmd := strings.Join(append([]string{step.Raw}, step.Block...), "\n")
 	urls, hosts := evidence.Literals(cmd)
 	doc := evidence.Context{URLs: urls, Hosts: hosts, Code: code}
+	if step.Kind == "release-binary" {
+		doc.Recipe = step.Block
+	}
 	if step.Binary != "" {
 		doc.Tools = []string{step.Binary}
 	}
@@ -180,7 +200,7 @@ func convictOutput(res Result, step InstallStep, tail []string, code int) Result
 			"the document is wrong", code, buildFailLine(tail))
 		return res
 	}
-	res.Status = StatusFail
+	res.Status, res.sig = StatusFail, sig
 	res.Detail = sig.Reading(line) + ": " + line
 	return res
 }

@@ -393,9 +393,12 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 			o, seen := outcomes[key]
 			o.roots = roots
 			o.creators = pending[s.Doc]
+			o.tools = plan.Binaries
+			o.inherited = o.cwd != "" && o.cwd != startDir(s) && !entered[section]
 			if !s.Fresh {
 				o.withheld = plan.Checkout
 			}
+			_, refused := rejection(lr.Cmd, l, o)
 			switch {
 			case l.Skip != "" && l.Withheld:
 				lr = withheldResult(lr, l.Skip, "")
@@ -425,12 +428,15 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				lr.Status = StatusTimeout
 				lr.Detail = "session ended while this line ran"
 				ended = true
-			case l.Need != "" && o.missing && o.code != 0 && !o.background && !crashedBesideWithheld(l.Need, o):
+			case l.Need != "" && o.missing && o.code != 0 && !o.background && !refused &&
+				!crashedBesideWithheld(l.Need, o):
 				// The file was absent when the line started and the line did not
 				// pass. Whether that is the document's gap depends on whether
 				// everything before it in the document ran: a line kibble did
 				// not run may be what creates the file. A line that passed
-				// without the file never needed it, so it is classified as usual.
+				// without the file never needed it, and one whose words the tool
+				// refused failed before the file mattered, so both are classified
+				// as usual.
 				blocker, unplanned := earlierNotPassed(run, es, s.Doc, l.Unplanned)
 				lr = settleNeed(lr, l, o, blocker, unplanned)
 			case !seen:
@@ -446,20 +452,19 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				// silence from one of its lines is kibble's blind spot rather
 				// than the command's.
 				o.logged = s.Background
-				o.inherited = o.cwd != "" && o.cwd != startDir(s) && !entered[section]
 				if bin, _ := kplan.InvokedBinary(docblock.Flatten(l.Cmd), bins); bin != "" {
 					o.ownProject = kplan.CommandEcosystem[bin] != ""
 					o.resolver = o.ownProject || resolverTools[bin]
 					o.notFound = slices.Contains(plan.NotFoundCodes, o.code)
 				}
 				o.member = members[o.cwd]
-				o.tools = plan.Binaries
 				if o.fullHistory {
 					// An earlier line that did not pass may be what makes the ref.
 					blocker, _ := earlierNotPassed(run, es, s.Doc, "")
 					o.fullHistory = blocker == "" && !o.inherited
 				}
-				if plan.Dir != "" && hasSignature(lr.Cmd, o, evidence.MissingRepository) {
+				if plan.Dir != "" && (hasSignature(lr.Cmd, o, evidence.MissingRepository) ||
+					refusedCloneLine(lr.Cmd, o) != "") {
 					o.origin = originRepo(plan.Dir)
 				}
 				recordMembers(members, o)

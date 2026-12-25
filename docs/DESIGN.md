@@ -331,8 +331,8 @@ version outside the range the project pins, a setting the tool rejects, a sed
 expression the line writes that sed rejects, a Go module the line installs that no one
 can install because its files have names the module zip refuses, a branch the line
 writes that the host lacks, a repository URL the line writes that the host says does
-not exist, and a crash. The zip
-case says in its detail that the cause is files in the module, so the fix is
+not exist, a path the line names in a release archive that does not hold it, and a crash.
+The zip case says in its detail that the cause is files in the module, so the fix is
 a rename and a new tag, as miller's three test inputs with `'`, `;`, and a backtick in
 their names showed. The same install through the default proxy resolves to miller's old
 v5 module, which has no v6 path, so Go says only that the version it found lacks the
@@ -341,6 +341,24 @@ in the path reads the same way. The catalog is closed on purpose. Every signatur
 tied to a real documentation bug, each one ships with a near miss that must not match,
 and a new one needs a case of its own before it goes in. Without a match the line is
 `BLOCKED` with the reason `no-evidence`.
+
+A parser's refusal of the document's own words is read before any excuse. A documented
+tool that says it has no such flag has answered the claim, and no account, network,
+terminal, file, or directory changes the answer, so a refusal printed above a help screen
+that mentions a login is still a refusal. It has to be proven: a tool the document installs
+says it, and the word it refuses is written on the line. A refused argument count names no
+word, so it is proven only when the line is one command with nothing for the shell to
+expand. A refusal that is not proven stays in the catalog and convicts last. Five things
+outrank a proven one: a crash, the document showing that very error, a refused subcommand
+in a directory an earlier section entered, a refused subcommand that an earlier line which
+did not pass or an unrun block names, and the rules below that say a different tool
+answered. A line that throws the failure away, as `tool --bogus || true` does, fails all
+the same, since `|| true` says a command may fail and not that a flag may not exist.
+`tool --new || tool --old` passes, because there the document handles the refusal itself.
+
+Every excuse that reads the output for a resemblance reads it without the help screen. A
+help screen says what a tool can do, and an excuse needs something that happened. Crashes,
+the catalog, and the silent exit still read everything the tool printed.
 
 Where a signature cannot separate a real failure from a false one, the line stays
 `FAIL`. That rule keeps three cases on the exit code alone: output kibble never saw
@@ -701,8 +719,10 @@ that app's commands, so the line is `BLOCKED` with the reason `missing-fixture`,
 document itself wrote the app. And a session can run a different program than the document
 installs: infracost's README installs infracost/cli, whose commands the infracost/infracost
 checkout does not have. When the session's tool was built from the checkout and the document
-installs from another GitHub repository, of the same owner or named for the tool, a rejected
-subcommand or flag is `BLOCKED` with the reason `no-install-route`. Without an origin to
+installs the tool from another GitHub repository, a rejected
+subcommand or flag is `BLOCKED` with the reason `no-install-route`. The other repository has to provide the tool: it is named
+for it, the install step's own binary is the tool, or an owner named for the tool calls it
+`cli`, `<tool>-cli`, or `<tool>cli`. Without an origin to
 compare, or when the document installs from the checkout's own repository, the `FAIL` stands.
 
 Check mode is documented behavior. A subcommand such as `check`, `lint`, or `audit`
@@ -730,7 +750,10 @@ reporting the failure in its own words. Output the document shows under a
 command as a comment, which the tool then printed, is documented behavior as well: a
 nonzero ordinary exit whose output contains a shown line of at least twelve characters,
 with or without its leading program prefix, is `VERIFIED`, and the match needs the tool to
-have said it, not a resemblance. A check-mode flag applies
+have said it, not a resemblance. Shown output does not cover a crash
+unless it shows the crash. Nor does check mode bless a refusal: a tool that rejected its
+own flag never ran the check. Only a nonzero exit stated for that very line does, by a note
+on it, an error shown under it, or the owner's `.kibble.yml`. A check-mode flag applies
 to its own line, while a documented note such as "exits non-zero if it finds any"
 describes the command, so the note reaches every line with the same binary and subcommand
 and the flag does not.

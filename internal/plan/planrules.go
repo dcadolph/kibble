@@ -50,7 +50,7 @@ func (pl *planner) applyRules(line *PlanLine, step *PlanStep, flat string) {
 			line.Skip = ""
 		}
 		if rule.NonzeroOK {
-			line.NonzeroOK = true
+			line.NonzeroOK, line.NonzeroShown = true, true
 		}
 		if rule.Background {
 			step.Background = true

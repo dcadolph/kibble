@@ -20,6 +20,9 @@ var (
 	// ErrGitDir reports a name that leads into a git directory, which holds
 	// the owner's configuration and history and is no part of the project.
 	ErrGitDir = errors.New("inside a git directory")
+	// ErrNotRegular reports a name that leads to a pipe, a socket, or a device.
+	// Opening a pipe nobody writes to never returns.
+	ErrNotRegular = errors.New("not a regular file")
 	// errLinkLoop reports a name whose links never end.
 	errLinkLoop = errors.New("too many links")
 )
@@ -30,7 +33,7 @@ type StrayError struct {
 	Name string
 	// Link reports that a link leads there, and not the name as written.
 	Link bool
-	// Err is ErrOutside or ErrGitDir.
+	// Err is ErrOutside, ErrGitDir, or ErrNotRegular.
 	Err error
 }
 
@@ -39,7 +42,7 @@ func (e *StrayError) Error() string { return e.Name + " " + e.Reason() }
 
 // Reason says where the name leads, in words that follow it.
 func (e *StrayError) Reason() string {
-	if e.Link {
+	if e.Link && !errors.Is(e.Err, ErrNotRegular) {
 		return "is a link that leads " + e.Err.Error()
 	}
 	return "is " + e.Err.Error()
@@ -50,8 +53,8 @@ func (e *StrayError) Unwrap() error { return e.Err }
 
 // Resolve returns the slash-separated path under dir that name leads to once
 // every link in it is followed. A link that leaves dir is ErrOutside even when
-// it comes back in, and an absolute link always is. A path a link gave is
-// spelled as the disk has it.
+// it comes back in, and an absolute link always is. Only a regular file or a
+// directory is resolved. A path a link gave is spelled as the disk has it.
 func Resolve(dir, name string) (string, error) {
 	r, err := openRoot(dir)
 	if err != nil {
@@ -118,8 +121,8 @@ func Stat(dir, name string) (fs.FileInfo, error) {
 	return r.Stat(target)
 }
 
-// ReadFile reads the file name leads to under dir, and nothing outside dir or
-// inside a git directory.
+// ReadFile reads the file name leads to under dir, and nothing outside dir,
+// inside a git directory, or that is not a regular file.
 func ReadFile(dir, name string) ([]byte, error) {
 	r, err := openRoot(dir)
 	if err != nil {
@@ -202,6 +205,9 @@ func resolve(r *os.Root, name string) (string, error) {
 			return "", err
 		}
 		if info.Mode()&fs.ModeSymlink == 0 {
+			if !info.IsDir() && !info.Mode().IsRegular() {
+				return "", stray(ErrNotRegular)
+			}
 			at = append(at, part)
 			continue
 		}

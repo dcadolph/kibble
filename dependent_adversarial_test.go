@@ -480,8 +480,8 @@ func TestNotItsRepository(t *testing.T) {
 		Steps:      one(fail(logCmd, "Error: There is no jj repo in \".\"\n", sessionRepoDir)),
 		WantStatus: StatusFail,
 	}, { // Test 9: A usage error is the document's own wording, whatever else was printed.
-		Steps: one(fail("jj lg --oneline", "error: unexpected argument '--oneline' found\n"+plain,
-			sessionRepoDir)),
+		Steps: one(lineResult{Cmd: "jj lg --oneline", Status: StatusFail, cwd: sessionRepoDir,
+			output: "error: unexpected argument '--oneline' found\n" + plain, refused: "--oneline"}),
 		Target:     "jj lg --oneline",
 		WantStatus: StatusFail,
 	}, { // Test 10: Advice to run an init command is no report of a missing repository.

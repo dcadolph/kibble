@@ -2,10 +2,13 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/dcadolph/kibble/internal/docblock"
 	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
+	"github.com/dcadolph/kibble/internal/shell"
 )
 
 // A clone the host refuses without a sign-in. Git answers a private repository
@@ -94,20 +97,61 @@ func refusedClone(res Result, step InstallStep, tail []string) (Result, bool) {
 	}
 	host := hostName(m[1])
 	line := firstLineMatching(tail, reSignInAsked)
-	res.Status, res.Reason = StatusBlocked, ReasonNeedsCredentials
-	switch {
-	case step.restricted:
-		res.Detail = "the docs say this repository has restricted access, and " + host +
-			" asked for a sign-in: " + line
-	case clonesOrigin(step):
-		res.Detail = "this is the repository being checked, and " + host +
-			" asked for a sign-in, so it is likely private: " + line
-	default:
-		res.Status, res.Reason = StatusFail, ""
-		res.Detail = host + " asks for a sign-in, so the repository is private or gone, " +
-			"and the docs do not say access is needed"
-	}
+	res.Status, res.Reason, res.Detail = refusedSignIn(host, line, step.restricted, clonesOrigin(step))
 	return res, true
+}
+
+// refusedSignIn settles a clone whose host asked for a sign-in no one gave.
+func refusedSignIn(host, line string, restricted, own bool) (Status, Reason, string) {
+	switch {
+	case restricted:
+		return StatusBlocked, ReasonNeedsCredentials, "the docs say this repository has restricted access, and " + host +
+			" asked for a sign-in: " + line
+	case own:
+		return StatusBlocked, ReasonNeedsCredentials, "this is the repository being checked, and " + host +
+			" asked for a sign-in, so it is likely private: " + line
+	}
+	return StatusFail, "", host + " asks for a sign-in, so the repository is private or gone, " +
+		"and the docs do not say access is needed"
+}
+
+// refusedCloneLine returns the URL of the one repository a documented line
+// clones when the host refused it without a sign-in, or empty. A push, a
+// submodule, and an address the reader fills in are not that.
+func refusedCloneLine(cmd string, o lineOutcome) string {
+	out := stripANSI(o.output)
+	if o.code == 0 || !reSignInAsked.MatchString(out) || reLaterClone.MatchString(out) ||
+		strings.Count(out, "Cloning into ") > 1 {
+		return ""
+	}
+	line, ok := shell.Parse(cmd)
+	if !ok {
+		return ""
+	}
+	found := ""
+	for _, c := range line.Cmds {
+		c = shell.Invoked(c)
+		if c.Name() != "git" || !slices.Contains(c.Words, "clone") {
+			continue
+		}
+		urls, _ := evidence.Literals(strings.Join(c.Words, " "))
+		if found != "" || len(urls) != 1 || c.Expanded || docblock.HasPlaceholder(urls[0]) {
+			return ""
+		}
+		found = urls[0]
+	}
+	return found
+}
+
+// refusedSignInLine settles a documented line whose clone the host refused
+// without a sign-in, by the same rule as an install's.
+func refusedSignInLine(lr lineResult, l kplan.PlanLine, o lineOutcome) lineResult {
+	lines := strings.Split(o.output, "\n")
+	line := firstLineMatching(lines, reSignInAsked)
+	own := o.origin != "" && strings.EqualFold(githubRepo(refusedCloneLine(lr.Cmd, o)), o.origin)
+	lr.Status, lr.Reason, lr.Detail = refusedSignIn(
+		hostName(reSignInAsked.FindStringSubmatch(line)[1]), line, l.Restricted, own)
+	return lr
 }
 
 // missingRepository settles a clone of a repository the host says does not

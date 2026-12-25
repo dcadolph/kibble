@@ -75,6 +75,9 @@ type lineResult struct {
 	// verdict, and sigLine is the line of output it matched.
 	sig     evidence.Signature
 	sigLine string
+	// refused is the word of the command a parser refused, or refusedArguments
+	// when it refused their count, empty when no refusal settled the line.
+	refused string
 	// missingFile marks a gap that is a file no documented step creates.
 	missingFile bool
 	// Note is the plan's remark on the line, carried whatever its verdict.

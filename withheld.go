@@ -43,14 +43,14 @@ func withheldFile(name string, o lineOutcome) string {
 	return fmt.Sprintf("needs %s, which %s", rel, why)
 }
 
-// withheldInOutput returns what withheldFile says of the first path the output
-// reports missing in any wording, or empty when it reports none kibble left
+// withheldInOutput returns what withheldFile says of the first path that said,
+// the line's output without any help screen, reports missing in any wording, or empty when it reports none kibble left
 // out.
-func withheldInOutput(o lineOutcome) string {
+func withheldInOutput(o lineOutcome, said string) string {
 	if o.withheld == nil {
 		return ""
 	}
-	for _, line := range strings.Split(o.output, "\n") {
+	for _, line := range strings.Split(said, "\n") {
 		if !reSaysMissing.MatchString(line) {
 			continue
 		}
@@ -69,7 +69,7 @@ func withheldInOutput(o lineOutcome) string {
 // out crashed without a word about it. That crash is the tool's own, while one
 // that reports the file missing is kibble's doing.
 func crashedBesideWithheld(name string, o lineOutcome) bool {
-	return withheldFile(name, o) != "" && crashed(o.output) && withheldInOutput(o) == ""
+	return withheldFile(name, o) != "" && crashed(o.output) && withheldInOutput(o, withoutHelp(o.output)) == ""
 }
 
 // withheldResult reads a line that failed for a file kibble left out. The line
