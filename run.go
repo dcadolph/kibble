@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -184,35 +183,30 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 		warnArch(ctx, image)
 	}
 	start := time.Now()
-	name := sandbox.Name()
 	// The official Go images pin GOTOOLCHAIN=local, so a module asking for a
 	// newer Go than the image ships fails to install. A reader running the
 	// default fetches that toolchain, so the session matches them instead.
-	head := []string{"run", "--rm", "--name", name}
-	if step.Kind == "source-build" {
-		head = append(head, "-i")
-	}
+	c := containerRun{kind: step.Kind, image: image, flags: []string{"-e", "GOTOOLCHAIN=auto"}, script: script}
 	if step.emulate {
-		head = append(head, "--platform", emulatedPlatform)
+		c.flags = append(c.flags, "--platform", emulatedPlatform)
 	}
-	args := append(head, append(sandbox.Args(), "-e", "GOTOOLCHAIN=auto", image, "bash", "-c", script)...)
-	cmd := exec.CommandContext(ctx, sandbox.Bin(), args...)
-	cmd.Cancel = sandbox.RemoveFunc(cmd, name)
 	if step.Kind == "source-build" {
-		pr, pw := io.Pipe()
-		go func() {
-			_, err := treeTarTo(pw, step.dir, gitTree)
-			_ = pw.CloseWithError(err)
-		}()
-		defer func() { _ = pr.Close() }()
-		cmd.Stdin = pr
+		c.tree = func(w io.Writer) error {
+			_, err := treeTarTo(w, step.dir, gitTree)
+			return err
+		}
 	}
-	out, _ := cmd.CombinedOutput()
-	dumpRun(step.Kind+"-"+name, script, out)
+	out, err := c.run(ctx)
 	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
 		return Result{
 			Step: step, Status: StatusError, Duration: time.Since(start),
 			Detail: "run was interrupted, so this step has no verdict",
+		}
+	}
+	if errors.Is(err, errNotStarted) {
+		return Result{
+			Step: step, Status: StatusError, Duration: time.Since(start),
+			Detail: err.Error() + ", so this step has no verdict",
 		}
 	}
 	res := classify(step, string(out), time.Since(start))

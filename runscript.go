@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -461,17 +460,17 @@ func (d *DockerRunner) runBrewInstall(ctx context.Context, step InstallStep) Res
 	defer cancel()
 	script := fmt.Sprintf(brewInstallScript, int(d.Timeout.Seconds()), step.Module, step.Module)
 	warnArch(ctx, brewImage)
-	name := sandbox.Name()
-	args := append([]string{"run", "--rm", "--name", name},
-		append(sandbox.Args(), brewImage, "bash", "-c", script)...)
-	cmd := exec.CommandContext(ctx, sandbox.Bin(), args...)
-	cmd.Cancel = sandbox.RemoveFunc(cmd, name)
-	out, _ := cmd.CombinedOutput()
-	dumpRun(step.Kind+"-"+name, script, out)
+	out, err := containerRun{kind: step.Kind, image: brewImage, script: script}.run(ctx)
 	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
 		return Result{
 			Step: step, Status: StatusError, Duration: time.Since(start),
 			Detail: "run was interrupted, so this step has no verdict",
+		}
+	}
+	if errors.Is(err, errNotStarted) {
+		return Result{
+			Step: step, Status: StatusError, Duration: time.Since(start),
+			Detail: err.Error() + ", so this step has no verdict",
 		}
 	}
 	res := classify(step, string(out), time.Since(start))

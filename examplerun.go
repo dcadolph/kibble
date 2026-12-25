@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -139,15 +138,10 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 		warnArch(ctx, image)
 	}
 	start := time.Now()
-	name := sandbox.Name()
-	head := []string{"run", "--rm", "-i", "--name", name}
+	var flags []string
 	if emulated(plan) {
-		head = append(head, "--platform", emulatedPlatform)
+		flags = append(flags, "--platform", emulatedPlatform)
 	}
-	args := append(head, append(sandbox.Args(), "-e", "GOTOOLCHAIN=auto", image,
-		"bash", "-c", sessionLoader(script))...)
-	cmd := exec.CommandContext(ctx, sandbox.Bin(), args...)
-	cmd.Cancel = sandbox.RemoveFunc(cmd, name)
 	// Decided before the container starts, by a stat-only walk, so a repository
 	// that cannot be streamed whole never gets a partial one.
 	spec := sessionSpec(plan, step.dir)
@@ -158,26 +152,23 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 				repoStreamCap>>20),
 		}
 	}
-	// Streamed rather than buffered. Holding the whole archive in memory is what
-	// kept the cap small enough to exclude ordinary projects.
-	pr, pw := io.Pipe()
-	go func() {
-		// The loader reads the script off the front, and the script's own tar
-		// reads the tree that follows it.
-		_, err := io.WriteString(pw, script)
-		if err == nil {
-			_, err = treeTarTo(pw, step.dir, spec)
-		}
-		_ = pw.CloseWithError(err)
-	}()
-	defer func() { _ = pr.Close() }()
-	cmd.Stdin = pr
-	out, err := cmd.CombinedOutput()
-	dumpRun(step.Kind+"-"+name, script, out)
+	out, err := containerRun{
+		kind: step.Kind, image: image, flags: append(flags, "-e", "GOTOOLCHAIN=auto"), script: script,
+		tree: func(w io.Writer) error {
+			_, err := treeTarTo(w, step.dir, spec)
+			return err
+		},
+	}.run(ctx)
 	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
 		return Result{
 			Step: step, Status: StatusError, Duration: time.Since(start),
 			Detail: "run was interrupted, so the examples have no verdict",
+		}
+	}
+	if errors.Is(err, errNotStarted) {
+		return Result{
+			Step: step, Status: StatusError, Duration: time.Since(start),
+			Detail: err.Error() + ", so the examples have no verdict",
 		}
 	}
 	end := sessionEnd{expired: errors.Is(ctx.Err(), context.DeadlineExceeded), err: err}

@@ -386,10 +386,10 @@ func TestDockerLargeSession(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "shipped.txt"), []byte("from the checkout\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const maxArg = 128 << 10
+	const size = 1 << 20
 	lines := []kplan.PlanLine{{Cmd: "grep checkout shipped.txt"}}
 	for i := range 40 {
-		lines = append(lines, kplan.PlanLine{Cmd: fmt.Sprintf("echo %d %s", i, strings.Repeat("x", 4<<10))})
+		lines = append(lines, kplan.PlanLine{Cmd: fmt.Sprintf("echo %d café %s", i, strings.Repeat("x", 32<<10))})
 	}
 	lines = append(lines, kplan.PlanLine{Cmd: "kibble-no-such-command | cat"}, kplan.PlanLine{Cmd: "echo last"})
 	plan := &kplan.Plan{
@@ -397,8 +397,8 @@ func TestDockerLargeSession(t *testing.T) {
 		Installs: []kplan.PlanInstall{{Cmd: "true"}},
 		Steps:    []kplan.PlanStep{{ID: "b1", Lines: lines}},
 	}
-	if script, _ := sessionScript(plan, 60, 90); len(script) <= maxArg {
-		t.Fatalf("script is %d bytes, want more than %d for the test to mean anything", len(script), maxArg)
+	if script, _ := sessionScript(plan, 60, 90); len(script) <= size {
+		t.Fatalf("script is %d bytes, want more than %d for the test to mean anything", len(script), size)
 	}
 	runner := &DockerRunner{Image: "debian:stable-slim", Timeout: 60 * time.Second}
 	res := runner.runExample(ctx, InstallStep{Repo: "repo", Kind: "example", Run: true, plan: plan, dir: dir})

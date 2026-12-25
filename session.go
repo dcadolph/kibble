@@ -156,20 +156,6 @@ func redirectDirs(flat string) []string {
 	return out
 }
 
-// sessionScriptDir is where the session keeps its own script.
-const sessionScriptDir = "/tmp/kibble-session"
-
-// sessionLoader returns the command that reads script off the front of
-// standard input and runs it, leaving the rest of the input to the script.
-// Linux refuses to start a program with a single argument over 128 KB, so a
-// repository with enough documented lines never got a container when the script
-// was the argument. The file is named bash because bash starts its error
-// messages with the script's name, and the verdict rules read those messages.
-func sessionLoader(script string) string {
-	return fmt.Sprintf("mkdir -p %[1]s && cd %[1]s && head -c %[2]d > bash && exec bash bash",
-		sessionScriptDir, len(script))
-}
-
 // sessionScript renders the plan as one bash script with markers the parent
 // parses. It returns the script and the set of step:line keys that were
 // wrapped in a line timeout, so a 124 exit can be read as a hang.
