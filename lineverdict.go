@@ -147,6 +147,12 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "needs git history, and the session's repository is one kibble made " +
 			"with none: " + tail
+	case reGitNoRemote.MatchString(o.output):
+		// The same standing again: kibble's repository has no remotes either.
+		// git's last line here is a usage hint, so the detail does not quote it.
+		lr.Status = StatusBlocked
+		lr.Reason = ReasonMissingFixture
+		lr.Detail = "pushes to a remote, and the session's repository is one kibble made with none"
 	case reNotBuiltIn.MatchString(o.output):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
@@ -500,7 +506,8 @@ var (
 	reUnresolvedRef = regexp.MustCompile(
 		`(?i)pathspec '([^']+)' did not match any file\(s\) known to git` +
 			`|could not find remote (branch|ref) '?([^\s']+)'?` +
-			`|(?:remote )?ref '?([^\s']+)'? not found`)
+			`|(?:remote )?ref '?([^\s']+)'? not found` +
+			`|(?m:^fatal: (?:invalid upstream|bad revision|not a valid object name:?) '?[^\s'-])`)
 	// reUnknownRegistered matches a tool saying it has no preset, profile,
 	// plugin, or similar of the name given.
 	reUnknownRegistered = regexp.MustCompile(
@@ -623,10 +630,16 @@ var (
 	// of a plugin with no build for the container's architecture.
 	rePlatformGone = regexp.MustCompile(`(?i)\bplatform not found\b`)
 	// reGitNoHistory matches git reporting that the repository it was handed
-	// has no commits, in the three wordings git uses for an unborn HEAD.
+	// has no commits, in the wordings its commands use for an unborn HEAD. Only
+	// HEAD counts, since any other name can be missing from a repository that
+	// has a history.
 	reGitNoHistory = regexp.MustCompile(
 		`ambiguous argument 'HEAD': unknown revision|does not have any commits yet` +
-			`|bad default revision 'HEAD'`)
+			`|bad (?:default )?revision 'HEAD'|[Nn]ot a valid object name:? HEAD\b` +
+			`|Failed to resolve 'HEAD' as a valid ref|no such ref: HEAD\b` +
+			`|'HEAD' is not a commit and a branch`)
+	// reGitNoRemote matches git push finding no remote to push to.
+	reGitNoRemote = regexp.MustCompile(`(?m)^fatal: No configured push destination\.`)
 	// reToolCannotStart matches a tool reporting that a program it runs does
 	// not exist, as lla says "Failed to run ripgrep" and Node says "spawn ava
 	// ENOENT". The tool launched the program itself, so the shell never saw the
