@@ -158,6 +158,14 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = "pushes to a remote, and the session's repository is one kibble made with none"
+	case hasSignature(lr.Cmd, o, evidence.MissingRepository):
+		// The host's own answer about a URL the line writes, read before the
+		// excuses that a sign-in or a network error would raise.
+		lr = missingRepositoryLine(lr, l, o)
+	case hasSignature(lr.Cmd, o, evidence.MissingRef):
+		// A name the line writes and the repository lacks. Read before the rule
+		// for refs kibble cannot settle, which covers the same wordings.
+		lr = convictOrBlock(lr, o, tail)
 	case reNotBuiltIn.MatchString(o.output):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
@@ -393,7 +401,7 @@ func silentCannotExecute(cmd string, o lineOutcome) bool {
 // failure from a false one there: output kibble never saw because the step
 // sent it to a log, output the session cut short, and an exit code no
 // document calls expected, such as a 126 that printed its reason or a death by
-// signal.
+// signal. A 128 with a line from git is not such a code.
 func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
 	sig, line, ok := findSignature(lr.Cmd, o)
 	if !ok {
@@ -418,8 +426,14 @@ func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
 // the document says about the line.
 func findSignature(cmd string, o lineOutcome) (evidence.Signature, string, bool) {
 	urls, hosts := evidence.Literals(cmd)
-	doc := evidence.Context{Tools: o.tools, URLs: urls, Hosts: hosts, Code: o.code}
+	doc := evidence.Context{Tools: o.tools, URLs: urls, Hosts: hosts, Code: o.code, FullHistory: o.fullHistory}
 	return evidence.Find(o.output, cmd, doc)
+}
+
+// hasSignature reports whether a line's output convicts under want.
+func hasSignature(cmd string, o lineOutcome, want evidence.Signature) bool {
+	sig, _, ok := findSignature(cmd, o)
+	return ok && sig == want
 }
 
 // unreadExit says why a nonzero exit with no signature still convicts, or
@@ -430,6 +444,10 @@ func unreadExit(o lineOutcome) string {
 		return "and its output went to a log kibble does not read"
 	case o.truncated:
 		return "and its output ran past what the session keeps"
+	case o.code == 128 && reGitFatal.MatchString(o.output):
+		// Git exits 128 for every error it reports on purpose, and a tool that
+		// wraps git passes the code on, so here it is an ordinary exit.
+		return ""
 	case !documentedNonzeroCode(o.code):
 		return "a code no document calls expected"
 	}
@@ -643,6 +661,9 @@ var (
 			`|bad (?:default )?revision 'HEAD'|[Nn]ot a valid object name:? HEAD\b` +
 			`|Failed to resolve 'HEAD' as a valid ref|no such ref: HEAD\b` +
 			`|'HEAD' is not a commit and a branch`)
+	// reGitFatal matches git reporting an error of its own. A compiler's "fatal
+	// error:" is not one.
+	reGitFatal = regexp.MustCompile(`(?m)^fatal: `)
 	// reGitNoRemote matches git push finding no remote to push to.
 	reGitNoRemote = regexp.MustCompile(`(?m)^fatal: No configured push destination\.`)
 	// reToolCannotStart matches a tool reporting that a program it runs does

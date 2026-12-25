@@ -34,6 +34,7 @@ func TestRefusedClone(t *testing.T) {
 		clone   = "```bash\ngit clone https://github.com/acme/tool\n```\n"
 		refused = "Cloning into 'tool'...\n" + testRefusal
 		says    = "the docs say this repository has restricted access, and GitHub asked for a sign-in: " + testRefusal
+		missing = "fatal: repository 'https://github.com/acme/tool/' not found"
 		dead    = "GitHub asks for a sign-in, so the repository is private or gone, " +
 			"and the docs do not say access is needed"
 	)
@@ -94,6 +95,14 @@ func TestRefusedClone(t *testing.T) {
 		WantStatus: StatusFail,
 		WantDetail: "the install exited 128, a code no document calls expected: " +
 			"fatal: Remote branch v9 not found in upstream origin",
+	}, { // Test 13: a host that says the repository does not exist.
+		Markdown: "# Setup\n\nClone it:\n\n" + clone, Output: missing,
+		WantStatus: StatusFail, WantDetail: "the docs clone a repository the host says does not exist: " + missing,
+	}, { // Test 14: the same answer where the document says access is limited.
+		Markdown: "# Setup\n\nFor sponsors:\n\n" + clone, Output: missing,
+		WantStatus: StatusBlocked, WantReason: ReasonNeedsCredentials,
+		WantDetail: "the docs say this repository has restricted access, and the host says it does not exist, " +
+			"as it does to anyone without access: " + missing,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

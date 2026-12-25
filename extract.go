@@ -233,7 +233,7 @@ func extractorFor(owned repoNames, rc releaseContext) Extractor {
 					s.Line = block.Line + i
 				}
 				s.section = block.Section
-				s.restricted = s.Kind == "git-clone" && accessLimited(block, i)
+				s.restricted = s.Kind == "git-clone" && docblock.AccessLimited(block, i)
 				switch {
 				case s.Kind == "git-clone" && block.Span && block.List != 0:
 					s.Block = listRecipe(blocks, bi)
