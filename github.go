@@ -15,12 +15,12 @@ import (
 // summary. The annotations put a broken doc line inline in the pull request
 // the way a failing test would appear.
 func githubOutput(w io.Writer, results []Result) {
-	for _, r := range results {
-		file := readmePath(r.Step.dir, r.Step.readme)
+	for _, r := range printable(results) {
+		file := documentPath(r.Step, "")
 		switch r.Status {
 		case StatusFail:
 			if r.example != nil {
-				annotateExample(w, file, r.example)
+				annotateExample(w, r.Step, r.example)
 				continue
 			}
 			annotate(w, "error", file, r.Step.Line,
@@ -36,14 +36,14 @@ func githubOutput(w io.Writer, results []Result) {
 }
 
 // annotateExample emits one error annotation per failed example line, at the
-// README line the command sits on.
-func annotateExample(w io.Writer, file string, run *exampleRun) {
+// line of the document the command sits on.
+func annotateExample(w io.Writer, step InstallStep, run *exampleRun) {
 	for _, s := range run.Steps {
 		for _, l := range s.Lines {
 			if l.Status != StatusFail {
 				continue
 			}
-			annotate(w, "error", file, l.Line,
+			annotate(w, "error", documentPath(step, s.Doc), l.Line,
 				fmt.Sprintf("kibble: documented example failed: %s: %s", l.Cmd, l.Detail))
 		}
 	}
@@ -55,7 +55,7 @@ func annotate(w io.Writer, level, file string, line int, msg string) {
 	if line < 1 {
 		line = 1
 	}
-	_, _ = fmt.Fprintf(w, "::%s file=%s,line=%d::%s\n", level, file, line, escapeAnnotation(msg))
+	_, _ = fmt.Fprintf(w, "::%s file=%s,line=%d::%s\n", level, escapeProperty(file), line, escapeAnnotation(msg))
 }
 
 // escapeAnnotation escapes the characters GitHub workflow commands reserve.
@@ -64,6 +64,27 @@ func escapeAnnotation(s string) string {
 	s = strings.ReplaceAll(s, "\r", "%0D")
 	s = strings.ReplaceAll(s, "\n", "%0A")
 	return s
+}
+
+// escapeProperty escapes a workflow command's property value, where a colon or
+// a comma would otherwise end it.
+func escapeProperty(s string) string {
+	s = escapeAnnotation(s)
+	s = strings.ReplaceAll(s, ":", "%3A")
+	s = strings.ReplaceAll(s, ",", "%2C")
+	return s
+}
+
+// documentPath returns the repo-relative path of the document a finding sits
+// in: doc when the finding names one, then the document the step came from,
+// then the README. A line number means nothing against any other file.
+func documentPath(step InstallStep, doc string) string {
+	for _, name := range []string{doc, step.doc, step.readme} {
+		if name != "" {
+			return readmePath(step.dir, name)
+		}
+	}
+	return readmePath(step.dir, "")
 }
 
 // readmePath returns the repo-relative README path for annotations, using the
@@ -98,7 +119,7 @@ func writeStepSummary(results []Result) {
 	_, _ = fmt.Fprintln(f)
 	_, _ = fmt.Fprintln(f, "| Repo | Step | Status | Time | Detail |")
 	_, _ = fmt.Fprintln(f, "| ---- | ---- | ------ | ---- | ------ |")
-	for _, r := range results {
+	for _, r := range printable(results) {
 		detail := r.Detail
 		if detail == "" {
 			detail = r.SmokeLine
@@ -109,10 +130,22 @@ func writeStepSummary(results []Result) {
 		}
 		_, _ = fmt.Fprintf(f, "| %s | %s | %s | %s | %s |\n",
 			r.Step.Repo, r.Step.Kind, statusBadge(r.Status),
-			r.Duration.Round(time.Second), strings.ReplaceAll(detail, "|", "\\|"))
+			r.Duration.Round(time.Second), escapeMarkdown(detail))
 	}
 	_, _ = fmt.Fprintln(f)
 }
+
+// escapeMarkdown escapes the characters that would let a tool's output or a
+// document's text become a link, an image, markup, or a new table cell in the
+// job summary.
+func escapeMarkdown(s string) string {
+	return markdownEscaper.Replace(s)
+}
+
+// markdownEscaper backs [escapeMarkdown].
+var markdownEscaper = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", "|", `\|`, "[", `\[`, "]", `\]`, "*", `\*`, "_", `\_`,
+	"&", "&amp;", "<", "&lt;", ">", "&gt;", "\r", " ", "\n", " ")
 
 // statusBadge returns a status with the emoji GitHub renders in summaries,
 // so the verdict reads at a glance.

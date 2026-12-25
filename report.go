@@ -25,9 +25,10 @@ func report(w io.Writer, results []Result, asJSON, triage bool) {
 		reportJSON(w, results)
 		return
 	}
-	reportTable(w, results)
+	shown := printable(results)
+	reportTable(w, shown)
 	if triage {
-		reportTriage(w, results)
+		reportTriage(w, shown)
 	}
 }
 
@@ -168,7 +169,7 @@ func reportJSON(w io.Writer, results []Result) {
 // reportTable writes a compact aligned table and a summary line.
 func reportTable(w io.Writer, results []Result) {
 	c := newPalette(w)
-	var pass, fail, gap, other, blocked int
+	var pass, fail, gap, other, blocked, skipped int
 	var total time.Duration
 	repo := ""
 	// One cause can produce one row per document, and a repository with a
@@ -193,7 +194,8 @@ func reportTable(w io.Writer, results []Result) {
 		key := sharedCauseKey(r)
 		if n := shared[key]; n > 1 {
 			if printed[key] {
-				blocked += blockedLines(r)
+				blocked += countLines(r, StatusBlocked)
+				skipped += countLines(r, StatusSkipped)
 				total += r.Duration
 				countVerdict(r.Status, &pass, &fail, &gap, &other)
 				continue
@@ -223,10 +225,11 @@ func reportTable(w io.Writer, results []Result) {
 			c.dim(fmt.Sprintf("%5s", r.Duration.Round(time.Second))),
 			c.statusWord(r.Status), detail)
 		writeFailure(w, c, r)
-		blocked += blockedLines(r)
+		blocked += countLines(r, StatusBlocked)
+		skipped += countLines(r, StatusSkipped)
 		countVerdict(r.Status, &pass, &fail, &gap, &other)
 	}
-	_, _ = fmt.Fprintf(w, "\n%s\n", verdictLine(c, fail, gap, other+blocked))
+	_, _ = fmt.Fprintf(w, "\n%s\n", verdictLine(c, fail, gap, other+blocked, skipped))
 	if len(results) > 0 && !anyTested(results) {
 		_, _ = fmt.Fprintf(w, "%s\n", c.yellow(untestedLine(results)))
 	}
@@ -307,14 +310,19 @@ func pluralFiles(n int) string {
 // it counted. A run with no failures can still be a run that could not check
 // several documented lines, and printing only green counts invites a reader to
 // hear "your docs are fine" when kibble said "nothing I could execute broke".
-// VERIFIED is claimed only when every check reached a verdict.
-func verdictLine(c palette, fail, gap, other int) string {
+// VERIFIED is claimed only when every check reached a verdict, and says how many
+// lines were skipped, since a skipped line never ran.
+func verdictLine(c palette, fail, gap, other, skipped int) string {
 	switch {
 	case fail > 0:
 		return c.strong(ansiRed, "FAILED") + c.dim("  a documented line ran and did not work")
 	case gap > 0 || other > 0:
 		return c.strong(ansiYellow, "INCOMPLETE") +
 			c.dim("  nothing broke, and some documented lines were not settled")
+	case skipped > 0:
+		return c.strong(ansiGreen, "VERIFIED") + c.dim(fmt.Sprintf(
+			"  every line kibble ran worked, and %d documented %s skipped",
+			skipped, plural(skipped, "line was", "lines were")))
 	default:
 		return c.strong(ansiGreen, "VERIFIED") + c.dim("  every documented line ran and worked")
 	}
@@ -402,20 +410,20 @@ func routeConditionalLines(results []Result) []string {
 	return out
 }
 
-// blockedLines counts the documented lines of a result that ran without
-// settling. They are counted apart from the result's own status because a
+// countLines counts the documented lines of a result that hold status. Lines
+// that ran without settling, and lines that never ran, are counted apart from the result's own status because a
 // session that verified some lines is reported as verified, and the lines it
 // could not read would otherwise vanish behind that green: a run that settled
 // five lines of twenty has not verified the document, and the reader has to
 // be told so on the verdict line rather than in a detail string.
-func blockedLines(r Result) int {
+func countLines(r Result, status Status) int {
 	if r.example == nil {
 		return 0
 	}
 	n := 0
 	for _, s := range r.example.Steps {
 		for _, l := range s.Lines {
-			if l.Status == StatusBlocked {
+			if l.Status == status {
 				n++
 			}
 		}
@@ -431,6 +439,7 @@ func blockedLines(r Result) int {
 // result that is not a failure.
 func writeFailure(w io.Writer, c palette, r Result) {
 	type broken struct {
+		file string
 		line int
 		cmd  string
 		why  string
@@ -441,21 +450,20 @@ func writeFailure(w io.Writer, c palette, r Result) {
 		for _, s := range r.example.Steps {
 			for _, l := range s.Lines {
 				if l.Status == StatusFail {
-					found = append(found, broken{l.Line, docblock.Flatten(l.Cmd), l.Detail})
+					found = append(found, broken{documentPath(r.Step, s.Doc), l.Line, docblock.Flatten(l.Cmd), l.Detail})
 				}
 			}
 		}
 	case r.Status == StatusFail:
-		found = append(found, broken{r.Step.Line, strings.TrimSpace(r.Step.Raw), r.Detail})
+		found = append(found, broken{documentPath(r.Step, ""), r.Step.Line, strings.TrimSpace(r.Step.Raw), r.Detail})
 	}
 	if len(found) == 0 {
 		return
 	}
-	file := readmePath(r.Step.dir, r.Step.readme)
 	for _, b := range found {
-		where := file
+		where := b.file
 		if b.line > 0 {
-			where = fmt.Sprintf("%s:%d", file, b.line)
+			where = fmt.Sprintf("%s:%d", b.file, b.line)
 		}
 		_, _ = fmt.Fprintf(w, "      %s\n", c.dim(where))
 		if b.cmd != "" {
