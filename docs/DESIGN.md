@@ -39,9 +39,10 @@ never read for the name, since it names the workflow and not the checkout.
   generate step) and installs it (`make install`, `ninja install`, or `cmake --install`).
   The recipe is the block as written, from its first command through the install and on
   to the first blank line, comment, or teardown, with a leading `sudo` dropped. It runs in
-  `buildpack-deps:stable` on the committed tree, restored from the objects and refs of
-  the checkout's `.git` directory, which are streamed in so submodules resolve. The git
-  config, hooks, and reflogs stay on the host, since a config can hold a token. The
+  `buildpack-deps:stable` on the committed tree, restored from a copy
+  of `HEAD`'s history and its tags, which is streamed in so submodules resolve. Stashes,
+  other branches, the git config, hooks, and reflogs stay on the host, since a stash can
+  hold an ignored file and a config can hold a token. The
   installed binary is smoke-tested in its own process. A loader error there, such as a
   library `make install` placed where the loader does not look until `ldconfig` runs, is
   a `FAIL`, because no argument starts that binary. When the document names `ldconfig` or

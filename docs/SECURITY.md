@@ -34,12 +34,15 @@ kibble still reads documents on your machine to plan the run, and the commands i
 what the container executes.
 
 A documented source build (`./configure`, `make`, `make install`) is the one case that
-receives something else. It is sent the objects and refs of the checkout's
-`.git` directory, so the container can restore the committed tree and resolve submodules
-the way a fresh clone does. That is the repository's local history, including commits and
-stashes that were never pushed. Nothing else in `.git` is sent: not `config`, where a CI
+receives something else. It is sent the history of `HEAD` and the tags on that history, so
+the container can restore the committed tree and resolve submodules the way a fresh clone
+does. Commits on that branch that were never pushed are part of it, and so is a file that
+was committed and later deleted. kibble makes the copy with a single-branch `git clone` in a
+temporary directory and removes it after the run, so stashes, other branches, and dropped
+commits stay on your machine. Nothing else in `.git` is sent: not `config`, where a CI
 checkout stores the token it fetched with and a remote URL can carry a password, not
-hooks, not reflogs, and not a submodule's git directory.
+hooks, not reflogs, and not a submodule's git directory. If git cannot make the copy,
+nothing is sent and the step reads `ERROR`.
 
 The boundary that stays open is the network, because verifying an install *is* fetching
 it: `go install`, `cargo install`, and `npm install -g` are network operations. A

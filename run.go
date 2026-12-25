@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/sandbox"
 )
 
@@ -119,7 +120,7 @@ func (d *DockerRunner) lineBudget() time.Duration {
 // and smoke-test the result, brew is verified without installing, and
 // example steps replay the README's example blocks in one session.
 func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
-	var script string
+	var script, history string
 	switch step.Kind {
 	case "example":
 		// A placeholder for documents the budget left unread. It runs nothing,
@@ -154,9 +155,15 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 	case "git-clone":
 		script = cloneScriptFor(step, int(d.Timeout.Seconds()))
 	case "source-build":
-		if blocked := sourceBlocked(step.dir); blocked != "" {
+		tree, blocked, err := sourceTree(ctx, step.dir)
+		if err != nil {
+			return Result{Step: step, Status: StatusError, Detail: err.Error() + ", so this step has no verdict"}
+		}
+		if blocked != "" {
 			return Result{Step: step, Status: StatusSkipped, Reason: ReasonMissingDependency, Detail: blocked}
 		}
+		defer func() { _ = os.RemoveAll(tree) }()
+		history = tree
 		script = sourceScriptFor(step, int(d.Timeout.Seconds()))
 	case "release-binary":
 		script = releaseScriptFor(step, int(d.Timeout.Seconds())) + helpProbe(step)
@@ -192,7 +199,7 @@ func (d *DockerRunner) Run(ctx context.Context, step InstallStep) Result {
 	}
 	if step.Kind == "source-build" {
 		c.tree = func(w io.Writer) error {
-			_, err := treeTarTo(w, step.dir, gitTree)
+			_, err := treeTarTo(w, history, gitTree)
 			return err
 		}
 	}
@@ -271,20 +278,25 @@ var reNetworkError = regexp.MustCompile(
 		`\b(EAI_AGAIN|ENOTFOUND|ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH)\b|` +
 		`getaddrinfo|socket hang up|request to \S+ failed, reason`)
 
-// sourceBlocked returns why a source build cannot be handed the checkout it
-// builds, or empty when it can. The build restores the committed tree from the
-// git directory, so a checkout without one, or a worktree whose .git is only a
-// pointer to another repository's, has nothing to send.
-func sourceBlocked(dir string) string {
-	info, err := os.Stat(filepath.Join(dir, ".git"))
-	switch {
-	case err != nil || !info.IsDir():
-		return "builds the checkout from its git history, and this checkout has no .git directory to send"
-	case !treeFits(dir, gitTree):
-		return fmt.Sprintf("builds the checkout from its git history, which exceeds the %d MB kibble will stream",
-			repoStreamCap>>20)
+// sourceTree returns a new directory holding what a source build is sent, the
+// history of the checkout's HEAD, which the caller removes. blocked says why
+// there is nothing to send, and is empty when there is. The build restores the
+// committed tree from that history, so a checkout without a repository, or one
+// whose history is too large to stream, cannot be built.
+func sourceTree(ctx context.Context, dir string) (tree, blocked string, err error) {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return "", "builds the checkout from its git history, and this checkout has no .git to send", nil
 	}
-	return ""
+	tree, err = checkout.CloneHead(ctx, dir)
+	if err != nil {
+		return "", "", err
+	}
+	if !treeFits(tree, gitTree) {
+		_ = os.RemoveAll(tree)
+		return "", fmt.Sprintf("builds the checkout from its git history, which exceeds the %d MB kibble will stream",
+			repoStreamCap>>20), nil
+	}
+	return tree, "", nil
 }
 
 // imageFor returns the container image a step runs in. A clone recipe runs in
