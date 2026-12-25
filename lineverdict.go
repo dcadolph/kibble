@@ -48,7 +48,7 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 	tail := failureLine(strings.Split(o.output, "\n"))
 	// What a help screen describes did not happen, so no excuse reads it. The
 	// crashes, the catalog, and the silent-exit rule read everything.
-	said := withoutHelp(o.output)
+	said := withoutHelp(lr.Cmd, o.output)
 	if r, ok := rejection(lr.Cmd, l, o); ok {
 		lr = rejected(lr, o, r)
 		lr.output, lr.cwd = o.output, o.cwd
@@ -412,9 +412,8 @@ func silentCannotExecute(cmd string, o lineOutcome) bool {
 // convictOrBlock settles a nonzero exit no rule above explained. The exit
 // alone proves only that the line stopped, so it convicts when the output
 // carries a signature from the evidence catalog and is blocked otherwise.
-// Three cases keep the exit as the verdict, since kibble cannot tell a real
-// failure from a false one there: output kibble never saw because the step
-// sent it to a log, output the session cut short, and an exit code no
+// Output that kibble did not read whole is not a ground for either verdict, so
+// it blocks and says so. One case keeps the exit as the verdict: a code no
 // document calls expected, such as a 126 that printed its reason or a death by
 // signal. A 128 with a line from git is not such a code.
 func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
@@ -427,14 +426,24 @@ func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
 		}
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonNoEvidence
-		lr.Detail = fmt.Sprintf("exited %d: %s, and nothing in the output shows the document is wrong",
-			o.code, tail)
+		lr.Detail = fmt.Sprintf("exited %d: %s, and %s", o.code, tail, nothingShown(o))
 		return lr
 	}
 	lr.Status = StatusFail
 	lr.Detail = fmt.Sprintf("exited %d: %s: %s", o.code, sig.Reading(line), line)
 	lr.sig, lr.sigLine = sig, line
 	return lr
+}
+
+// nothingShown says that no output convicts, and which output nobody read.
+func nothingShown(o lineOutcome) string {
+	switch {
+	case o.logged:
+		return "its output went to a log kibble does not read, so nothing shows the document is wrong"
+	case o.truncated:
+		return "nothing at the start or the end of its long output shows the document is wrong"
+	}
+	return "nothing in the output shows the document is wrong"
 }
 
 // findSignature reads a line's output against the evidence catalog, with what
@@ -472,10 +481,6 @@ func deadHost(cmd string, o lineOutcome) bool {
 // returns empty when it does not.
 func unreadExit(o lineOutcome) string {
 	switch {
-	case o.logged:
-		return "and its output went to a log kibble does not read"
-	case o.truncated:
-		return "and its output ran past what the session keeps"
 	case o.code == 128 && reGitFatal.MatchString(o.output):
 		// Git exits 128 for every error it reports on purpose, and a tool that
 		// wraps git passes the code on, so here it is an ordinary exit.

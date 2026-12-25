@@ -75,11 +75,13 @@ guarantee. So:
 - Running kibble against a repository you do not trust is running that repository's
   chosen commands on your Docker daemon. Do it the way you would run their Makefile:
   in a sandbox you are prepared to lose.
-- kibble itself makes three kinds of lookup from your machine, outside the container. The
+- kibble itself makes four kinds of lookup from your machine, outside the container. The
   release tags of the repository being checked are read with `git ls-remote` from the
   checkout's own `origin`, once per run, when that is an HTTPS address or a GitHub SSH one,
-  which is read over HTTPS. It never prompts and runs no credential helper. An address a
-  document writes is never called from your machine. A
+  which is read over HTTPS. It never prompts and runs no credential helper. A page a
+  document links to is never fetched from your machine. When a host a document writes does not
+  resolve in the container, kibble asks your machine's DNS resolver for that name again, at
+  most ten names a run, and never connects to it. A
   documented brew step is looked up on `formulae.brew.sh` and in its tap on
   `raw.githubusercontent.com`. A documented pip, pipx, or uv tool install is looked up on
   `pypi.org`, which is sent the package name and a pinned version.

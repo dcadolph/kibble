@@ -525,14 +525,18 @@ func TestDockerBackgroundPerLine(t *testing.T) {
 	for _, l := range lines {
 		got = append(got, l.Status)
 	}
-	// The setup line is convicted on its own exit; the server is verified on
-	// readiness, which is the only thing observed about it.
-	want := []Status{StatusFail, StatusVerified}
+	// The setup line is blocked on its own exit, since its output went to a log
+	// nobody read. The server is verified on readiness, which is the only thing
+	// observed about it.
+	want := []Status{StatusBlocked, StatusVerified}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("line statuses mismatch (-want +got):\n%s\ndetail: %s", diff, res.Detail)
 	}
 	if lines[0].Code != 4 {
 		t.Errorf("setup line exited %d, want its own 4", lines[0].Code)
+	}
+	if !strings.Contains(lines[0].Detail, "went to a log") {
+		t.Errorf("setup line detail = %q, want it to name the log", lines[0].Detail)
 	}
 	if !strings.Contains(lines[1].Detail, "readiness") {
 		t.Errorf("server line detail = %q, want it to say readiness", lines[1].Detail)

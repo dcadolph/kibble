@@ -186,6 +186,7 @@ func checkToolFor(cfg runOptions) func(context.Context, *mcpsdk.CallToolRequest,
 		tags, _ := startTagLookup(ctx, paths, steps)
 		runner := &DockerRunner{Image: cfg.Image, Timeout: cfg.Timeout, BrewInstall: cfg.BrewInstall}
 		results := runAll(ctx, runner, steps, cfg.Workers)
+		confirmHosts(ctx, results, systemHosts, hostWaits)
 		results = append(results, flagChecks(results)...)
 		results = append(results, docCoverageChecks(results)...)
 		annotateVersions(results, <-tags)

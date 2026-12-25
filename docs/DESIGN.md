@@ -342,28 +342,39 @@ tied to a real documentation bug, each one ships with a near miss that must not 
 and a new one needs a case of its own before it goes in. Without a match the line is
 `BLOCKED` with the reason `no-evidence`.
 
+A host that did not resolve convicts only when a second look after the run agrees. A busy
+resolver and a dead name print the same words, so kibble asks for the name again from this
+machine once every session has ended. A name that does not exist is asked for twice, and
+one whose servers fail three times. When it has an address, when the answers differ, or
+when the resolver cannot find `github.com` either, the line is `BLOCKED` with the reason
+`unreachable`. One run asks for at most ten names, all at once, and a name past the tenth
+blocks.
+
 A parser's refusal of the document's own words is read before any excuse. A documented
-tool that says it has no such flag has answered the claim, and no account, network,
-terminal, file, or directory changes the answer, so a refusal printed above a help screen
-that mentions a login is still a refusal. It has to be proven: a tool the document installs
-says it, and the word it refuses is written on the line. A refused argument count names no
-word, so it is proven only when the line is one command with nothing for the shell to
-expand. A refusal that is not proven stays in the catalog and convicts last. Five things
-outrank a proven one: a crash, the document showing that very error, a refused subcommand
-in a directory an earlier section entered, a refused subcommand that an earlier line which
-did not pass or an unrun block names, and the rules below that say a different tool
-answered. A line that throws the failure away, as `tool --bogus || true` does, fails all
-the same, since `|| true` says a command may fail and not that a flag may not exist.
-`tool --new || tool --old` passes, because there the document handles the refusal itself.
+tool, or a program its install put beside it, that says it has no such flag has answered
+the claim, and no account, network, terminal, file, or directory changes the answer, so
+a refusal printed above a help screen that mentions a login is still a refusal. It has
+to be proven: a tool the document installs says it, and the word it refuses is written
+on the line. A refused argument count names no word, so it is proven only when the line
+is one command with nothing for the shell to expand. A refusal that is not proven stays
+in the catalog and convicts last. Five things outrank a proven one: a crash, the
+document showing that very error, a refused subcommand in a directory an earlier section
+entered, a refused subcommand that an earlier line which did not pass or an unrun block
+names, and the rules below that say a different tool answered. A line that throws the
+failure away, as `tool --bogus || true` does, fails all the same, since `|| true` says a
+command may fail and not that a flag may not exist. `tool --new || tool --old` passes,
+because there the document handles the refusal itself.
 
 Every excuse that reads the output for a resemblance reads it without the help screen. A
-help screen says what a tool can do, and an excuse needs something that happened. Crashes,
-the catalog, and the silent exit still read everything the tool printed.
+help screen says what a tool can do, and an excuse needs something that happened. After
+a refusal, everything from the usage line on is help, where the line is one command.
+Crashes, the catalog, and the silent exit still read everything the tool printed.
 
-Where a signature cannot separate a real failure from a false one, the line stays
-`FAIL`. That rule keeps three cases on the exit code alone: output kibble never saw
-because the step sent it to a log, output past what the session keeps, and an exit
-code no document calls expected, such as a death by signal or a 126 that printed
+Output kibble did not read is no ground for a verdict. A long output is read at its first
+and last hundred lines, since the middle of a build log holds the words of other programs,
+and output the step sent to a log is not read at all. Without a signature in what was read,
+the line is `BLOCKED` and says which part nobody read. One case keeps the exit code as the
+verdict: a code no document calls expected, such as a death by signal or a 126 that printed
 something. A 126 that printed nothing is `BLOCKED` with the reason `no-output-nonzero`:
 a shell that cannot run a command says so, so the program chose that code and gave no
 reason. It still fails when the line hides its own errors, as with `2>/dev/null`, since

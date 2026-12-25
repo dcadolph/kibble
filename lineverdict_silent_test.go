@@ -39,9 +39,9 @@ func TestSilentNonzeroIsBlocked(t *testing.T) {
 	}, { // Test 6: a wrapped 124 is the timeout kibble imposed, not silence.
 		Name: "timeout", Code: 124, Wrapped: true, WantStatus: StatusTimeout,
 	}, { // Test 7: a line whose step redirected output to a log is not quiet,
-		// it is unobserved. Excusing it would turn kibble's blind spot into the
-		// document's alibi, so the exit code still convicts.
-		Name: "logged", Code: 4, Logged: true, WantStatus: StatusFail,
+		// it is unobserved. What kibble did not see is no ground for a verdict
+		// either way, so it blocks and says that nobody read the log.
+		Name: "logged", Code: 4, Logged: true, WantStatus: StatusBlocked,
 	}}
 
 	for testNum, test := range tests {

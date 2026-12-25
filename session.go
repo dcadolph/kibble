@@ -207,9 +207,13 @@ printf '\nKIBBLE-PKGS CODE=%%d\n' "$?"
 	if sourceBuilt(plan) {
 		b.WriteString(historyRestore)
 	}
+	if len(plan.Installs) > 0 {
+		b.WriteString("compgen -c | sort -u > /tmp/kibble-had\n")
+	}
 	for _, in := range plan.Installs {
 		if in.Bootstrap != "" && (!plan.Uv || in.Bootstrap != uvInstall) {
-			fmt.Fprintf(&b, "%s >/dev/null 2>&1 || true\n", in.Bootstrap)
+			// What kibble brings to run the install is not the document's.
+			fmt.Fprintf(&b, "%s >/dev/null 2>&1 || true\ncompgen -c | sort -u -o /tmp/kibble-had /tmp/kibble-had -\n", in.Bootstrap)
 		}
 		cmd := in.Cmd
 		if localNpmInstall(shellCommand(cmd)) {
@@ -231,6 +235,8 @@ if [ "$code" -ne 0 ]; then printf '%%s\n' "$out" | tail -n 12; printf '\nKIBBLE-
 	}
 	if len(plan.Installs) > 0 {
 		b.WriteString(newShellPath)
+		b.WriteString(`printf '\nKIBBLE-GIVES %s\n' "$(compgen -c | sort -u | comm -13 /tmp/kibble-had - | tr '\n' ' ')"
+`)
 	}
 	if len(plan.Binaries) > 0 {
 		var quoted []string
