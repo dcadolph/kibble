@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dcadolph/kibble/internal/checkout"
+	"github.com/dcadolph/kibble/internal/evidence"
 	"github.com/dcadolph/kibble/internal/sandbox"
 )
 
@@ -60,6 +61,9 @@ type Result struct {
 	helpRoot string
 	// gitExit marks an install that ended in an error of git's own.
 	gitExit bool
+	// sig is the signature that convicted an install, empty for any other
+	// verdict.
+	sig evidence.Signature
 	// helpBySub is each probed subcommand's own help screen. Keeping the
 	// screens apart is what lets a check say whether a subcommand answered
 	// at all, rather than searching one pile of text and guessing.
@@ -254,16 +258,17 @@ func excuseInstall(res Result, step InstallStep, out, image string) Result {
 		res.Status = StatusSkipped
 		res.Reason = ReasonMissingDependency
 		res.Detail = fmt.Sprintf("needs rustc %s, newer than %s provides", m[1], image)
-	} else if reNetworkError.MatchString(out) {
-		res.Status, res.Reason = StatusError, ""
-		res.Detail = "network error during the step, result unknown: " + res.Detail
 	} else if strings.HasPrefix(step.Module, "git://github.com") {
 		// The clone ran and failed, so the verdict is earned. Git's own
 		// message does not say why, and the reason is worth stating: the
 		// unencrypted protocol has been off since 2022 and no reader can
-		// get past it.
+		// get past it. Asked before the network, since a port nothing answers
+		// reads as a network error.
 		res.Status, res.Reason = StatusFail, ""
 		res.Detail = "clone uses git://, which GitHub turned off in 2022, so this fails for every reader"
+	} else if reNetworkError.MatchString(out) {
+		res.Status, res.Reason = StatusError, ""
+		res.Detail = "network error during the step, result unknown: " + res.Detail
 	}
 	return res
 }

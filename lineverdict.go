@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/docblock"
 	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/shell"
@@ -171,6 +173,8 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		// The host's own answer about a URL the line writes, read before the
 		// excuses that a sign-in or a network error would raise.
 		lr = missingRepositoryLine(lr, l, o)
+	case refusedCloneLine(lr.Cmd, o) != "":
+		lr = refusedSignInLine(lr, l, o)
 	case hasSignature(lr.Cmd, o, evidence.MissingRef):
 		// A name the line writes and the repository lacks. Read before the rule
 		// for refs kibble cannot settle, which covers the same wordings.
@@ -233,6 +237,9 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonNeedsCredentials
 		lr.Detail = "was refused, which may be missing credentials or a wrong argument: " + tail
+	case deadHost(lr.Cmd, o):
+		// A host the line writes that no resolver knows is the document's.
+		lr = convictOrBlock(lr, o, tail)
 	case reNetErr.MatchString(said):
 		// The container runs no services, and a document may also name a port
 		// nothing was ever going to serve. Both refuse the connection.
@@ -444,6 +451,23 @@ func hasSignature(cmd string, o lineOutcome, want evidence.Signature) bool {
 	return ok && sig == want
 }
 
+// reReservedHost matches a host that resolves for no reader or only on the
+// reader's own network, so its absence says nothing of the document.
+var reReservedHost = regexp.MustCompile(
+	`(?i)(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|localhost|local|internal|lan|home|corp)$`)
+
+// deadHost reports whether a line failed on a host it writes that does not
+// exist, and none of its hosts stands in for the reader's own.
+func deadHost(cmd string, o lineOutcome) bool {
+	if !hasSignature(cmd, o, evidence.DNSTypo) {
+		return false
+	}
+	_, hosts := evidence.Literals(cmd)
+	return !slices.ContainsFunc(hosts, func(h string) bool {
+		return reReservedHost.MatchString(h) || docblock.HasPlaceholder(h) || docblock.IsReaderNamed(h)
+	})
+}
+
 // unreadExit says why a nonzero exit with no signature still convicts, or
 // returns empty when it does not.
 func unreadExit(o lineOutcome) string {
@@ -596,9 +620,8 @@ var (
 		`(?i)\bno files were searched\b|\bno files (to search|matched|were matched)\b` +
 			`|\bnothing to search\b|\bno files found to search\b`)
 	reNoData = regexp.MustCompile(
-		`(?i)\bno (entries|results|matches|data|records)\b|\bfound no\b` +
-			`|\bnothing (found|to (show|report))\b|\bno \w+(\s\w+){0,4} found\b` +
-			`|\bno [a-z]+ (backups?|snapshots?|indexes|indices)\b`)
+		`(?i)\bno (?:[\w-]+ ){0,3}(?:entries|results|match(?:es)?|records|rows|streams|data` +
+			`|backups?|snapshots?|indexes|indices)\b|\bnothing (?:found|to (?:show|report))\b`)
 	// reEmptyInput matches a command that rejected the empty input the
 	// session's stubbed editor produced.
 	reEmptyInput = regexp.MustCompile(
@@ -616,7 +639,13 @@ var (
 	// command. Requiring that word, or exit 127, misses every missing tool a
 	// Makefile reaches for. The name is captured because the same shape is
 	// what a tool prints about its own inputs, and only the name says which.
-	reShellNotFound = regexp.MustCompile(`(?m)\b([\w.+-]+): (?:command )?not found\b`)
+	reShellNotFound = regexp.MustCompile(
+		`(?m)(?:^|\s)(?:(?:\S*/)?(?:ba|da|z|k)?sh: (?:(?:line )?\d+: )?|\S+: line \d+: )` +
+			`([\w.+-]+): (?:command )?not found\b`)
+	// reMakeDirectory matches make unable to enter a directory or open a file,
+	// which it never says of a program it could not run.
+	reMakeDirectory = regexp.MustCompile(
+		`(?m)^make(?:\[\d+\])?: \*\*\* (.+): No such file or directory\.\s+Stop\.`)
 	// reNotBuiltIn matches a tool reporting that an optional capability was
 	// not compiled into this build, as ripgrep does for PCRE2 when installed
 	// without the feature. The command is right; the build is smaller.
@@ -982,6 +1011,10 @@ func settleMissing(lr lineResult, name, tail string, o lineOutcome) lineResult {
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
 		lr.Detail = fmt.Sprintf("reads %s, which no documented step creates: %s", name, tail)
+	case reMakeDirectory.MatchString(o.output):
+		lr.Status = StatusBlocked
+		lr.Reason = ReasonMissingFixture
+		lr.Detail = fmt.Sprintf("make could not enter %s, which no documented step creates: %s", name, tail)
 	default:
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonMissingDependency
@@ -1048,6 +1081,9 @@ func missingCommandName(cmd, output string) string {
 		return ""
 	}
 	name := m[1]
+	if name == "error" || name == "fatal" {
+		return ""
+	}
 	for _, tok := range shell.ArgWordsOrFields(cmd) {
 		if tok == name {
 			return ""

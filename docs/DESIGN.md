@@ -331,8 +331,8 @@ version outside the range the project pins, a setting the tool rejects, a sed
 expression the line writes that sed rejects, a Go module the line installs that no one
 can install because its files have names the module zip refuses, a branch the line
 writes that the host lacks, a repository URL the line writes that the host says does
-not exist, and a crash. The zip
-case says in its detail that the cause is files in the module, so the fix is
+not exist, a path the line names in a release archive that does not hold it, and a crash.
+The zip case says in its detail that the cause is files in the module, so the fix is
 a rename and a new tag, as miller's three test inputs with `'`, `;`, and a backtick in
 their names showed. The same install through the default proxy resolves to miller's old
 v5 module, which has no v6 path, so Go says only that the version it found lacks the
@@ -719,8 +719,10 @@ that app's commands, so the line is `BLOCKED` with the reason `missing-fixture`,
 document itself wrote the app. And a session can run a different program than the document
 installs: infracost's README installs infracost/cli, whose commands the infracost/infracost
 checkout does not have. When the session's tool was built from the checkout and the document
-installs from another GitHub repository, of the same owner or named for the tool, a rejected
-subcommand or flag is `BLOCKED` with the reason `no-install-route`. Without an origin to
+installs the tool from another GitHub repository, a rejected
+subcommand or flag is `BLOCKED` with the reason `no-install-route`. The other repository has to provide the tool: it is named
+for it, the install step's own binary is the tool, or an owner named for the tool calls it
+`cli`, `<tool>-cli`, or `<tool>cli`. Without an origin to
 compare, or when the document installs from the checkout's own repository, the `FAIL` stands.
 
 Check mode is documented behavior. A subcommand such as `check`, `lint`, or `audit`

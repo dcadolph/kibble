@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dcadolph/kibble/internal/docblock"
+	"github.com/dcadolph/kibble/internal/evidence"
 )
 
 // A build that fails for want of a system library the same page installs. The
@@ -118,6 +119,13 @@ func installsLibrary(packages []string, lib string) bool {
 // own hole. When the recipe itself ran the package command, the listed package
 // did not cure the build, and the result stands.
 func listedLibrary(res Result, step InstallStep, tail []string) Result {
+	switch res.sig {
+	case "", evidence.BuildError, evidence.Crash, evidence.Loader:
+	default:
+		// Any other signature is an error of its own, which a library in the
+		// same output does not explain.
+		return res
+	}
 	libs := missingLibraries(strings.Join(tail, "\n"))
 	if len(libs) == 0 {
 		return res

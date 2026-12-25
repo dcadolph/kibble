@@ -463,7 +463,8 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 					blocker, _ := earlierNotPassed(run, es, s.Doc, "")
 					o.fullHistory = blocker == "" && !o.inherited
 				}
-				if plan.Dir != "" && hasSignature(lr.Cmd, o, evidence.MissingRepository) {
+				if plan.Dir != "" && (hasSignature(lr.Cmd, o, evidence.MissingRepository) ||
+					refusedCloneLine(lr.Cmd, o) != "") {
 					o.origin = originRepo(plan.Dir)
 				}
 				recordMembers(members, o)
