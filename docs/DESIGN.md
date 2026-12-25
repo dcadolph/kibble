@@ -242,6 +242,15 @@ the tool from the checkout also takes every tracked file whatever its size, wher
 over 2 MB is otherwise left out: k6 vendors a 4.9 MB table and does not compile without it.
 If that pushes the tree past the stream cap, the size limit comes back.
 
+Files git ignores never enter that stream, and neither do untracked files named like a
+secret. [SECURITY.md](SECURITY.md) lists the rule. The planner, the archive, and the report
+read one answer from git, so a file is never planned for and then missing. A line that needs
+one of these files is `BLOCKED` with the reason `missing-fixture`, as in "needs .env, which
+git ignores, so it was not sent". It is not the document's gap on that evidence, and it is
+not a pass. Leaving the file out is also the more honest test, since a document that depends
+on an ignored file depends on something its reader does not have. A prose file git ignores
+is not fabricated either, because the checkout shows it is real.
+
 A Python project's image follows the range it states. The newest Python under a stated
 upper bound is used, since the default image moves past a supported release and a reader on
 a supported Python would install fine. The checkout states the range of the code in it, and
@@ -267,7 +276,7 @@ the checkout's range to decide. Each package and version is asked for once per r
 ## What the container is, and is not
 
 The clean room is one Linux container on the runner's architecture, with a network and
-no credentials. That is deliberately narrower than "a new user's machine", and the
+no credentials except files your `.kibble.yml` names. That is deliberately narrower than "a new user's machine", and the
 difference matters when reading a green run. Documentation that breaks only on macOS or
 Windows, only against musl, only behind a corporate proxy or CA bundle, only on another
 CPU architecture, or only with a private registry configured, is documentation this

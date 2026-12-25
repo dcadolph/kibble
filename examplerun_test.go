@@ -638,7 +638,6 @@ func TestRepoTar(t *testing.T) {
 		"README.md":                      "# T",
 		"node_modules/pkg/index.js":      "x",
 		"jetbrains/build/reports/a.html": "<html>",
-		".git/config":                    "[core]",
 		"target/debug/app":               "bin",
 	}
 	for name, body := range files {

@@ -1,8 +1,10 @@
 package plan
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -10,6 +12,7 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/config"
 	"github.com/dcadolph/kibble/internal/docblock"
 	"github.com/dcadolph/kibble/internal/shell"
@@ -102,14 +105,17 @@ func (pl *planner) missingFile(flat string) string {
 			}
 			return tok
 		}
-		if !reFileArg.MatchString(tok) && !reDotSlashArg.MatchString(tok) {
+		// A dotfile such as .env is no file argument by shape, and is one when
+		// the checkout holds it and kibble left it out.
+		dotfile := strings.HasPrefix(path.Base(tok), ".") && pl.withholds(tok) != ""
+		if !reFileArg.MatchString(tok) && !reDotSlashArg.MatchString(tok) && !dotfile {
 			continue
 		}
 		rel := strings.TrimPrefix(tok, "./")
 		if pl.tree[rel] || pl.created[rel] || createsToken(flat, tok) {
 			continue
 		}
-		if synthExtensions[filepath.Ext(rel)] && !reNeverFabricate.MatchString(rel) {
+		if synthExtensions[filepath.Ext(rel)] && !reNeverFabricate.MatchString(rel) && pl.withholds(rel) == "" {
 			if !pl.fixed[rel] {
 				pl.fixed[rel] = true
 				pl.created[rel] = true
@@ -149,6 +155,20 @@ func (pl *planner) missingRedirectIn(flat string) string {
 		return false
 	})
 	return missing
+}
+
+// withholds says that a line needs a file kibble left out of the session, or
+// returns empty when the path is not one. A document that starts a project does
+// not run in the checkout, so nothing it names was left out.
+func (pl *planner) withholds(name string) string {
+	if pl.fresh || pl.plan == nil {
+		return ""
+	}
+	why := pl.plan.Checkout.Withheld(strings.TrimPrefix(name, "./"))
+	if why == "" {
+		return ""
+	}
+	return fmt.Sprintf("needs %s, which %s", name, why)
 }
 
 // reNeverFabricate matches a file name that says it holds checksums or a
@@ -302,11 +322,12 @@ func hasBareStdinDash(flat string) bool {
 	return false
 }
 
-// repoTree returns the set of repo-relative file and directory paths in the
-// local checkout, capped so a huge repo cannot stall planning. The .git
-// directory is ignored.
-func repoTree(dir string) map[string]bool {
+// repoTree returns the set of repo-relative file and directory paths of the
+// local checkout that a session receives, capped so a huge repo cannot stall
+// planning. The .git directory is ignored.
+func repoTree(co *checkout.Listing) map[string]bool {
 	tree := map[string]bool{}
+	dir := co.Dir
 	if dir == "" {
 		return tree
 	}
@@ -322,6 +343,12 @@ func repoTree(dir string) map[string]bool {
 		if err != nil || rel == "." {
 			return nil
 		}
+		if !co.Carries(filepath.ToSlash(rel), d.IsDir()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		tree[filepath.ToSlash(rel)] = true
 		if count++; count > 20000 {
 			return filepath.SkipAll
@@ -331,31 +358,32 @@ func repoTree(dir string) map[string]bool {
 	return tree
 }
 
-// rootEntries returns the names directly inside the checkout, sorted, with
-// .git left out. Like rootGoFiles it reads the directory on its own, since
+// rootEntries returns the names directly inside the checkout that a session
+// receives, sorted, with .git left out. Like rootGoFiles it reads the directory on its own, since
 // repoTree's cap can stop before the walk returns to the top.
-func rootEntries(dir string) []string {
-	if dir == "" {
+func rootEntries(co *checkout.Listing) []string {
+	if co.Dir == "" {
 		return nil
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(co.Dir)
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, e := range entries {
-		if e.Name() != ".git" {
+		if e.Name() != ".git" && co.Carries(e.Name(), e.IsDir()) {
 			out = append(out, e.Name())
 		}
 	}
 	return out
 }
 
-// rootGoFiles returns the names of the Go files directly inside the checkout,
-// sorted. The directory is read on its own instead of taken from repoTree,
+// rootGoFiles returns the names of the Go files directly inside the checkout
+// that a session receives, sorted. The directory is read on its own instead of taken from repoTree,
 // whose cap can stop before the walk returns to the top of a large checkout.
 // A link to a file counts, since the Go tool compiles it like any other.
-func rootGoFiles(dir string) []string {
+func rootGoFiles(co *checkout.Listing) []string {
+	dir := co.Dir
 	if dir == "" {
 		return nil
 	}
@@ -365,7 +393,7 @@ func rootGoFiles(dir string) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".go") {
+		if !strings.HasSuffix(e.Name(), ".go") || !co.Carries(e.Name(), false) {
 			continue
 		}
 		regular := e.Type().IsRegular()

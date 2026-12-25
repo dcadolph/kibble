@@ -133,6 +133,9 @@ func writeStepSummary(results []Result) {
 			r.Duration.Round(time.Second), escapeMarkdown(detail))
 	}
 	_, _ = fmt.Fprintln(f)
+	for _, line := range leftOutLines(results) {
+		_, _ = fmt.Fprintf(f, "%s\n\n", escapeMarkdown(printableText(line, true)))
+	}
 }
 
 // escapeMarkdown escapes the characters that would let a tool's output or a

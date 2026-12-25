@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/docblock"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/shell"
@@ -53,6 +54,9 @@ type lineOutcome struct {
 	roots map[string]bool
 	// missing marks a line whose needed file did not exist just before it ran.
 	missing bool
+	// withheld says which of the checkout's files kibble did not send, nil for
+	// a line that did not start in the checkout.
+	withheld *checkout.Listing
 	// notFound marks a line that invoked a documented binary and exited with a
 	// code the documents say means nothing was found.
 	notFound bool
@@ -370,7 +374,13 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				Setup: l.File != "" || l.Supplied || shell.SetupOnly(l.Cmd), Note: l.Note}
 			o, seen := outcomes[key]
 			o.roots = roots
+			o.creators = pending[s.Doc]
+			if !s.Fresh {
+				o.withheld = plan.Checkout
+			}
 			switch {
+			case l.Skip != "" && l.Withheld:
+				lr = withheldResult(lr, l.Skip, "")
 			case l.Skip != "":
 				lr.Status = StatusSkipped
 				if l.Gap {
@@ -419,7 +429,6 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				// than the command's.
 				o.logged = s.Background
 				o.inherited = o.cwd != "" && o.cwd != startDir(s) && !entered[section]
-				o.creators = pending[s.Doc]
 				if bin, _ := kplan.InvokedBinary(docblock.Flatten(l.Cmd), bins); bin != "" {
 					o.ownProject = kplan.CommandEcosystem[bin] != ""
 					o.resolver = o.ownProject || resolverTools[bin]
@@ -499,6 +508,9 @@ func trackCreators(pending map[string]map[string]string, doc string, l kplan.Pla
 func settleNeed(lr lineResult, l kplan.PlanLine, o lineOutcome, blocker string, unplanned bool) lineResult {
 	lr.Code = o.code
 	lr.output, lr.cwd = o.output, o.cwd
+	if why := withheldFile(l.Need, o); why != "" {
+		return withheldResult(lr, why, "")
+	}
 	if blocker == "" && readerSupplied(l.Need, o.cwd, o.roots) {
 		return readerSuppliedResult(lr, l.Need, "")
 	}

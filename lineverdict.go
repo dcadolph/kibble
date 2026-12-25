@@ -125,6 +125,10 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusFail
 		lr.Detail = fmt.Sprintf("crashed with exit %d: %s", o.code, tail)
 		lr.sig, lr.sigLine, _ = findSignature(lr.Cmd, o)
+	case withheldInOutput(o) != "":
+		// The tool named a file of the checkout as missing, and kibble is why:
+		// git ignores it, so it was never sent.
+		lr = withheldResult(lr, withheldInOutput(o), tail)
 	case o.code == 127 || reNoExec.MatchString(o.output) ||
 		missingCommandName(lr.Cmd, o.output) != "":
 		lr.Status = StatusSkipped
@@ -946,6 +950,8 @@ func settleMissing(lr lineResult, name, tail string, o lineOutcome) lineResult {
 	switch {
 	case namedInCommand(lr.Cmd, name):
 		lr = settleNamed(lr, name, tail, o)
+	case withheldFile(name, o) != "":
+		lr = withheldResult(lr, withheldFile(name, o), tail)
 	case strings.Contains(name, "/") || path.Ext(name) != "":
 		lr.Status = StatusBlocked
 		lr.Reason = ReasonMissingFixture
@@ -974,6 +980,8 @@ func settleNamed(lr lineResult, name, tail string, o lineOutcome) lineResult {
 		lr.Reason = ReasonDependsOnSkipped
 		lr.Detail = fmt.Sprintf("references %s, which an earlier line that did not pass may create: %s",
 			name, creator)
+	case withheldFile(name, o) != "":
+		lr = withheldResult(lr, withheldFile(name, o), tail)
 	case readerSupplied(name, o.cwd, o.roots):
 		lr = readerSuppliedResult(lr, name, tail)
 	default:

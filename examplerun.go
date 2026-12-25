@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/sandbox"
@@ -145,6 +145,12 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 	// Decided before the container starts, by a stat-only walk, so a repository
 	// that cannot be streamed whole never gets a partial one.
 	spec := sessionSpec(plan, step.dir)
+	if spec.files != nil && spec.files.Err != nil {
+		return Result{
+			Step: step, Status: StatusError, Duration: time.Since(start),
+			Detail: fmt.Sprintf("%v, so nothing was sent and the examples have no verdict", spec.files.Err),
+		}
+	}
 	if !treeFits(step.dir, spec) {
 		return Result{
 			Step: step, Status: StatusError, Duration: time.Since(start),
@@ -267,14 +273,20 @@ type treeSpec struct {
 	// only holds the names directly under the walked directory that are
 	// carried, nil for all of them.
 	only map[string]bool
+	// files says which files of the checkout may be sent, nil for a spec that
+	// walks the git directory.
+	files *checkout.Listing
 }
 
 // leftOut reports whether the entry at path, under the walked directory root,
-// is outside what the spec carries. kept holds what git tracks, whose
-// directories are carried whatever they are named. The root itself is always
-// carried: a checkout cloned into a directory called build is still the
-// checkout.
-func (s treeSpec) leftOut(root, path string, d fs.DirEntry, kept trackedSet) bool {
+// is outside what the spec carries. The root itself is always carried: a
+// checkout cloned into a directory called build is still the checkout. The skip
+// list names what a build produces, and a name is only a guess: goreleaser
+// keeps source in internal/pipe/dist and k6 in internal/build, and leaving
+// those out made the tool unbuildable in the session. So a skip-named directory
+// is carried anyway when git tracks a file in it, which is source by
+// definition.
+func (s treeSpec) leftOut(root, path string, d fs.DirEntry) bool {
 	if path == root {
 		return false
 	}
@@ -283,7 +295,10 @@ func (s treeSpec) leftOut(root, path string, d fs.DirEntry, kept trackedSet) boo
 		return true
 	}
 	rel = filepath.ToSlash(rel)
-	if d.IsDir() && s.skip[d.Name()] && !kept.dirs[rel] {
+	if d.IsDir() && s.skip[d.Name()] && !s.files.Kept(rel) {
+		return true
+	}
+	if !s.files.Carries(rel, d.IsDir()) {
 		return true
 	}
 	if s.only == nil {
@@ -293,31 +308,19 @@ func (s treeSpec) leftOut(root, path string, d fs.DirEntry, kept trackedSet) boo
 	return !s.only[top]
 }
 
-// kept returns what git tracks under dir, for a spec with a skip list. Such
-// a spec carries a skip-named directory anyway when git tracks files in it.
-// The skip list names what a build produces, and a name is only a guess:
-// goreleaser keeps source in internal/pipe/dist and k6 in internal/build, and
-// leaving those out made the tool unbuildable in the session. What git tracks
-// is source by definition.
-func (s treeSpec) kept(dir string) trackedSet {
-	if len(s.skip) == 0 || s.sub != "" {
-		return trackedSet{}
-	}
-	return tracked(dir)
-}
-
 // tooBig reports whether the spec leaves a file out for its size. rel is the
-// file's slash-separated path under the checkout.
-func (s treeSpec) tooBig(rel string, size int64, kept trackedSet) bool {
-	if s.maxFile <= 0 || size <= s.maxFile {
+// file's slash-separated path under the checkout. A file the configuration
+// named is carried whatever its size.
+func (s treeSpec) tooBig(rel string, size int64) bool {
+	if s.maxFile <= 0 || size <= s.maxFile || s.files.Named(rel) {
 		return false
 	}
-	return !s.whole || !kept.files[rel]
+	return !s.whole || !s.files.Whole(rel)
 }
 
-// sessionTree is what an example session receives: the working tree without
-// generated directories and without files over 2 MB, so documented example
-// files exist in the container.
+// sessionTree is what an example session receives: the files its listing allows
+// out, without generated directories and without files over 2 MB, so documented
+// example files exist in the container.
 var sessionTree = treeSpec{skip: tarSkipDirs, maxFile: 2 << 20}
 
 // checkoutTree is what a session that builds the tool from the checkout
@@ -337,10 +340,21 @@ func sessionSpec(plan *kplan.Plan, dir string) treeSpec {
 	if sourceBuilt(plan) {
 		return gitTree
 	}
-	if fromCheckout(plan) && treeFits(dir, checkoutTree) {
-		return checkoutTree
+	files := plan.Checkout
+	if files == nil {
+		files = checkout.List(dir, nil, tarSkipDirs)
 	}
-	return sessionTree
+	if whole := checkoutTree.of(files); fromCheckout(plan) && treeFits(dir, whole) {
+		return whole
+	}
+	return sessionTree.of(files)
+}
+
+// of returns the spec limited to the files a listing allows out of the
+// checkout.
+func (s treeSpec) of(files *checkout.Listing) treeSpec {
+	s.files = files
+	return s
 }
 
 // gitTree is what a source build receives: the objects and refs of the
@@ -353,14 +367,6 @@ var gitTree = treeSpec{sub: ".git", dirs: true, only: map[string]bool{
 	"HEAD": true, "objects": true, "refs": true, "packed-refs": true, "shallow": true,
 }}
 
-// repoFits reports whether the working tree is small enough to stream, and is
-// a stat-only walk so the answer is known before a container starts. Deciding
-// after the fact is not an option: a partially streamed repository makes a
-// document look broken when the missing piece is kibble's.
-func repoFits(dir string) bool {
-	return treeFits(dir, sessionTree)
-}
-
 // treeFits reports whether the part of dir that spec selects fits under
 // [repoStreamCap], walking stat-only.
 func treeFits(dir string, spec treeSpec) bool {
@@ -370,12 +376,11 @@ func treeFits(dir string, spec treeSpec) bool {
 	total := int64(0)
 	fits := true
 	root := filepath.Join(dir, spec.sub)
-	kept := spec.kept(dir)
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if spec.leftOut(root, path, d, kept) {
+		if spec.leftOut(root, path, d) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -389,7 +394,7 @@ func treeFits(dir string, spec treeSpec) bool {
 		}
 		info, err := d.Info()
 		rel, rerr := filepath.Rel(dir, path)
-		if err != nil || rerr != nil || spec.tooBig(filepath.ToSlash(rel), info.Size(), kept) {
+		if err != nil || rerr != nil || spec.tooBig(filepath.ToSlash(rel), info.Size()) {
 			return nil
 		}
 		if total += info.Size(); total > repoStreamCap {
@@ -399,21 +404,6 @@ func treeFits(dir string, spec treeSpec) bool {
 		return nil
 	})
 	return fits
-}
-
-// repoTar packs the repo working tree for the session. Call [repoFits] first:
-// this writes whatever it walks and does not decide whether the result is
-// complete.
-func repoTar(dir string) ([]byte, bool) {
-	var buf bytes.Buffer
-	truncated, _ := repoTarTo(&buf, dir)
-	return buf.Bytes(), truncated
-}
-
-// repoTarTo writes the session archive to w as it walks, so nothing larger
-// than one file is held at once.
-func repoTarTo(w io.Writer, dir string) (bool, error) {
-	return treeTarTo(w, dir, sessionTree)
 }
 
 // treeTarTo writes the part of dir that spec selects to w as a tar stream,
@@ -426,7 +416,6 @@ func treeTarTo(w io.Writer, dir string, spec treeSpec) (bool, error) {
 	tw := tar.NewWriter(w)
 	total := int64(0)
 	root := filepath.Join(dir, spec.sub)
-	kept := spec.kept(dir)
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -435,7 +424,7 @@ func treeTarTo(w io.Writer, dir string, spec treeSpec) (bool, error) {
 		if rerr != nil {
 			return nil
 		}
-		if spec.leftOut(root, path, d, kept) {
+		if spec.leftOut(root, path, d) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -455,7 +444,7 @@ func treeTarTo(w io.Writer, dir string, spec treeSpec) (bool, error) {
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || spec.tooBig(filepath.ToSlash(rel), info.Size(), kept) {
+		if err != nil || spec.tooBig(filepath.ToSlash(rel), info.Size()) {
 			return nil
 		}
 		if total += info.Size(); total > repoStreamCap {
@@ -510,7 +499,7 @@ func (zeroReader) Read(p []byte) (int, error) {
 // tarSkipDirs are directories a build produces or a package manager fills.
 // Streaming them wastes the budget on output nobody documents, and on a big
 // repository it pushes the source a document needs past the cap. One that
-// holds files git tracks is carried all the same, see kept.
+// holds files git tracks is carried all the same, see leftOut.
 var tarSkipDirs = map[string]bool{
 	".git": true, "node_modules": true, "vendor": true, "dist": true,
 	"build": true, "target": true, "out": true, ".gradle": true, ".idea": true,

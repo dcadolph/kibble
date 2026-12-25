@@ -7,10 +7,34 @@ change what runs. Treat a kibble run the way you treat a build script.
 Every command runs inside a fresh container that is removed afterward, with bounded
 memory and process counts, `no-new-privileges`, and every Linux capability dropped except
 the handful `apt` needs to install the packages the docs depend on. Nothing from the host
-is mounted in; the repository is streamed in as a tar of its working tree.
+is mounted in. The repository is streamed in as a tar.
+
+## What leaves your machine
+
+kibble sends no ignored files and no credentials of yours, except files your
+`.kibble.yml` names. The session receives what git tracks, and the untracked files git
+does not ignore, so work in progress is still tested. `git ls-files` answers that, so
+nested ignore files, `.git/info/exclude`, and your global excludes all count. A submodule
+is asked the same way.
+
+- A tracked file is always sent, even one named `.env`. It is in the repository already.
+- An untracked file named like a secret is left out although git does not ignore it: `.env`
+  and `.env.*` other than `example`, `sample`, and `template`, `*.pem`, `*.key`, SSH private
+  keys such as `id_rsa`, `.netrc`, `.npmrc`, and `credentials*`. The report names each one.
+  A secret under another name that git does not ignore is sent, so ignore it.
+- A link is never followed, so nothing outside the checkout is read through one.
+- `include` in `.kibble.yml` adds one file back by its exact path, and the report names each
+  file it sent. See [CONFIG.md](CONFIG.md). It never reaches into `.git`. In a checkout you
+  did not write, read that file first, since it can name an ignored file of yours.
+- A directory that is not a git checkout is sent without the files named like a secret, and
+  the report says git could not be asked. In a git checkout where git will not answer, only
+  the files its index tracks are sent, and nothing is when the index cannot be read.
+
+kibble still reads documents on your machine to plan the run, and the commands in them are
+what the container executes.
 
 A documented source build (`./configure`, `make`, `make install`) is the one case that
-receives more than the working tree. It is sent the objects and refs of the checkout's
+receives something else. It is sent the objects and refs of the checkout's
 `.git` directory, so the container can restore the committed tree and resolve submodules
 the way a fresh clone does. That is the repository's local history, including commits and
 stashes that were never pushed. Nothing else in `.git` is sent: not `config`, where a CI

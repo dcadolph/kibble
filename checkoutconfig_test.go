@@ -11,6 +11,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 )
@@ -210,7 +211,7 @@ func TestImportsModule(t *testing.T) {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
 			dir := newConfigCheckout(t, map[string]string{test.File: test.Body}, nil)
-			got := importsModule(dir, tracked(dir), configNames("tool"), test.Module)
+			got := importsModule(dir, checkout.Tracked(dir), configNames("tool"), test.Module)
 			if diff := cmp.Diff(test.WantResult, got); diff != "" {
 				t.Errorf("imports mismatch (-want +got):\n%s", diff)
 			}
