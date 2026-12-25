@@ -11,6 +11,7 @@ package docblock
 import (
 	"bytes"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -106,6 +107,7 @@ func stripFrontMatter(src []byte) []byte {
 // own group.
 func CodeBlocks(markdown string) []Block {
 	src := stripFrontMatter([]byte(markdown))
+	idx := newLineIndex(src)
 	doc := goldmark.New().Parser().Parse(text.NewReader(src))
 	var blocks []Block
 	var heading, intro, lead, above string
@@ -157,7 +159,7 @@ func CodeBlocks(markdown string) []Block {
 			above = intro
 			lead, leadEnd = rawText(p, src), 0
 			if ls := p.Lines(); ls.Len() > 0 {
-				leadEnd = lineAt(src, ls.At(ls.Len()-1).Start)
+				leadEnd = idx.at(ls.At(ls.Len() - 1).Start)
 			}
 			return ast.WalkContinue, nil
 		}
@@ -174,7 +176,7 @@ func CodeBlocks(markdown string) []Block {
 			// The content starts the line after the fence, so a paragraph
 			// ending on the line before the fence is two lines up and one
 			// with a blank line between is three.
-			if lead != "" && leadEnd > 0 && BlockLine(node, src)-leadEnd <= 3 {
+			if lead != "" && leadEnd > 0 && blockLine(node, idx)-leadEnd <= 3 {
 				b.Lead = lead
 			}
 			lead = ""
@@ -187,11 +189,11 @@ func CodeBlocks(markdown string) []Block {
 			if backtickFence(node, src) && transcript(b.Lines) {
 				b.Lines = nil
 			}
-			b.Line = BlockLine(node, src)
+			b.Line = blockLine(node, idx)
 		case *ast.CodeBlock:
 			lead = ""
 			if admonitionMarker.MatchString(intro) {
-				nested := admonitionBlocks(node, src, heading, intro)
+				nested := admonitionBlocks(node, src, idx, heading, intro)
 				for i := range nested {
 					nested[i].Details = details
 				}
@@ -199,11 +201,11 @@ func CodeBlocks(markdown string) []Block {
 				return ast.WalkContinue, nil
 			}
 			b.Lines = strings.Split(BlockText(node, src), "\n")
-			b.Line = BlockLine(node, src)
+			b.Line = blockLine(node, idx)
 		case *ast.CodeSpan:
 			b.Span = true
 			b.Lines = strings.Split(spanText(node, src), "\n")
-			b.Line = spanLine(node, src)
+			b.Line = spanLine(node, idx)
 		default:
 			return ast.WalkContinue, nil
 		}
@@ -233,8 +235,8 @@ func htmlBlockText(h *ast.HTMLBlock, src []byte) string {
 // admonitionBlocks parses an admonition body as markdown and returns the code
 // blocks nested in it, with lines mapped back to the outer source and the outer
 // heading and intro applied where the nested block has none.
-func admonitionBlocks(node *ast.CodeBlock, src []byte, heading, intro string) []Block {
-	start := BlockLine(node, src)
+func admonitionBlocks(node *ast.CodeBlock, src []byte, idx lineIndex, heading, intro string) []Block {
+	start := blockLine(node, idx)
 	if start == 0 {
 		return nil
 	}
@@ -266,28 +268,39 @@ type liner interface {
 	Lines() *text.Segments
 }
 
-// lineAt returns the 1-based line number of a byte offset in src.
-func lineAt(src []byte, offset int) int {
-	if offset > len(src) {
-		offset = len(src)
+// lineIndex holds the offset of every newline in a document, in order.
+type lineIndex []int
+
+// newLineIndex indexes the newlines of src.
+func newLineIndex(src []byte) lineIndex {
+	var idx lineIndex
+	for i, c := range src {
+		if c == '\n' {
+			idx = append(idx, i)
+		}
 	}
-	return 1 + strings.Count(string(src[:offset]), "\n")
+	return idx
 }
 
-// BlockLine returns the README line a code block's content starts on.
-func BlockLine(l liner, src []byte) int {
+// at returns the 1-based line number of a byte offset.
+func (idx lineIndex) at(offset int) int {
+	return 1 + sort.SearchInts(idx, offset)
+}
+
+// blockLine returns the README line a code block's content starts on.
+func blockLine(l liner, idx lineIndex) int {
 	lines := l.Lines()
 	if lines.Len() == 0 {
 		return 0
 	}
-	return lineAt(src, lines.At(0).Start)
+	return idx.at(lines.At(0).Start)
 }
 
 // spanLine returns the README line an inline code span sits on.
-func spanLine(n ast.Node, src []byte) int {
+func spanLine(n ast.Node, idx lineIndex) int {
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		if t, ok := c.(*ast.Text); ok {
-			return lineAt(src, t.Segment.Start)
+			return idx.at(t.Segment.Start)
 		}
 	}
 	return 0
