@@ -67,6 +67,9 @@ type lineOutcome struct {
 	// truncated marks a line that printed more than the session keeps, so the
 	// end of output is not the end of what the line said.
 	truncated bool
+	// given holds the programs the documented install put on the PATH. One
+	// install step can bring several, and the plan names only the tool's own.
+	given map[string]bool
 	// creators maps each path an earlier line of the same document was to
 	// create, and did not pass, to that line's command.
 	creators map[string]string
@@ -143,6 +146,22 @@ type sessionEnd struct {
 	err error
 }
 
+// keptEnd is how many lines of a long output are read at each end.
+const keptEnd = 100
+
+// bothEnds joins the lines one command printed. A long output keeps its first
+// and its last lines, since a refusal stands at one end or the other, and a
+// build log between them holds words of other programs. It reports whether it
+// left any out. A blank line stands where they were, so that no rule reads the
+// two ends as one passage.
+func bothEnds(lines []string) (string, bool) {
+	if len(lines) <= 2*keptEnd {
+		return strings.Join(lines, "\n"), false
+	}
+	return strings.Join(lines[:keptEnd], "\n") + "\n\n" +
+		strings.Join(lines[len(lines)-keptEnd:], "\n"), true
+}
+
 // classifyExample parses session output into a Result: per-line outcomes
 // feed step results, and the worst outcome names the repo's example status.
 func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map[string]bool,
@@ -150,20 +169,18 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 	res := Result{Step: step, Duration: dur}
 	outcomes := map[string]lineOutcome{}
 	have := map[string]bool{}
+	given := map[string]bool{}
 	// absent holds the lines whose needed file did not exist when they started.
 	absent := map[string]bool{}
 	var chunk []string
 	aborted, done, noBin := false, false, false
 	pkgCode, buildCode, uvCode := 0, 0, 0
 	var buildTail []string
-	cut := false
 	keep := func(s string) {
 		switch {
 		case strings.TrimSpace(s) == "":
-		case len(chunk) < 200:
-			chunk = append(chunk, s)
 		default:
-			cut = true
+			chunk = append(chunk, s)
 		}
 	}
 	for _, line := range strings.Split(out, "\n") {
@@ -173,6 +190,11 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 		case ok:
 			keep(pre)
 			have[strings.TrimSpace(rest)] = true
+		case strings.Contains(line, "KIBBLE-GIVES "):
+			_, rest, _ := markerTail(line, "KIBBLE-GIVES ")
+			for _, name := range strings.Fields(rest) {
+				given[name] = true
+			}
 		case strings.Contains(line, "KIBBLE-NEED "):
 			pre, rest, _ := markerTail(line, "KIBBLE-NEED ")
 			keep(pre)
@@ -182,20 +204,20 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 		case strings.Contains(line, "KIBBLE-PKGS CODE="):
 			_, code, _ := markerTail(line, "KIBBLE-PKGS CODE=")
 			pkgCode, _ = strconv.Atoi(strings.TrimSpace(code))
-			chunk, cut = nil, false
+			chunk = nil
 		case strings.Contains(line, "KIBBLE-UV CODE="):
 			_, code, _ := markerTail(line, "KIBBLE-UV CODE=")
 			uvCode, _ = strconv.Atoi(strings.TrimSpace(code))
-			chunk, cut = nil, false
+			chunk = nil
 		case strings.Contains(line, "KIBBLE-BUILD CODE="):
 			_, code, _ := markerTail(line, "KIBBLE-BUILD CODE=")
 			buildCode, _ = strconv.Atoi(strings.TrimSpace(code))
-			chunk, cut = nil, false
+			chunk = nil
 		case strings.Contains(line, "KIBBLE-ABORT"):
 			aborted = true
 			buildTail = chunk
 		case strings.Contains(line, "KIBBLE-STEP "):
-			chunk, cut = nil, false
+			chunk = nil
 		case strings.Contains(line, "KIBBLE-DONE"):
 			done = true
 		case reProbeMarker.MatchString(line):
@@ -205,19 +227,19 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 				o.toolGone = m[3] != "0"
 				outcomes[m[1]+":"+m[2]] = o
 			}
-			chunk, cut = nil, false
+			chunk = nil
 		case reHistoryMarker.MatchString(line):
 			m := reHistoryMarker.FindStringSubmatch(line)
 			if o, ok := outcomes[m[1]+":"+m[2]]; ok {
 				o.fullHistory = true
 				outcomes[m[1]+":"+m[2]] = o
 			}
-			chunk, cut = nil, false
+			chunk = nil
 		case reLineMarker.MatchString(line):
 			m := reLineMarker.FindStringSubmatch(line)
 			keep(line[:len(line)-len(m[0])])
-			o := lineOutcome{code: -1, output: strings.Join(chunk, "\n"), missing: absent[m[1]+":"+m[2]]}
-			o.truncated = cut
+			o := lineOutcome{code: -1, missing: absent[m[1]+":"+m[2]], given: given}
+			o.output, o.truncated = bothEnds(chunk)
 			switch {
 			case m[3] != "":
 				o.code, _ = strconv.Atoi(m[3])
@@ -228,7 +250,7 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 				o.ready = ready == 0
 			}
 			outcomes[m[1]+":"+m[2]] = o
-			chunk, cut = nil, false
+			chunk = nil
 		default:
 			keep(line)
 		}

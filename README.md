@@ -275,15 +275,15 @@ verdict claims the documented step works:
   this host cannot run. None of them is a pass, and none is an accusation.
 - `FAIL` ran and did not work, and its output shows the document is at fault: a flag,
   subcommand, or value the tool rejects, a module or program the docs never install, a
-  URL that answers 404, a host that does not resolve, code that does not compile, or a
-  crash. `FAIL` also covers a package name that does not exist. A nonzero exit on its
-  own proves only that the line stopped, so a line whose output shows none of these
-  reads `BLOCKED` with the reason `no-evidence`. Three cases keep the exit as the
-  verdict, since there kibble cannot tell a real failure from a false one: output the
-  step sent to a log, output past what the session keeps, and an exit code no document
-  calls expected, such as a death by signal or a 126 that printed something. A 126 that
-  printed nothing reads `BLOCKED` with the reason `no-output-nonzero`, unless the line
-  hides its own errors.
+  URL that answers 404, a host that does not resolve in the container or in a second
+  look after the run, code that does not compile, or a crash. `FAIL` also covers a
+  package name that does not exist. A nonzero exit on its own proves only that the line
+  stopped, so a line whose output shows none of these reads `BLOCKED` with the reason
+  `no-evidence`. So does output kibble did not read: a step sent it to a log, or it
+  stood in the middle of a long output. One case keeps the exit as the verdict: a code
+  no document calls expected, such as a death by signal or a 126 that printed something.
+  A 126 that printed nothing reads `BLOCKED` with the reason `no-output-nonzero`, unless
+  the line hides its own errors.
 - `SKIP` means kibble chose not to run the line, before running it, on evidence it
   holds: a placeholder to fill in, a block scoped to another platform, a command the
   shell reported missing. A machine-readable reason says which.

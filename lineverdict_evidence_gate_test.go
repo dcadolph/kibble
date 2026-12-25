@@ -77,13 +77,15 @@ func TestEvidenceGate(t *testing.T) {
 		WantReason: ReasonNoEvidence,
 		WantDetail: "exited 2: curl: (6) Could not resolve host: mirror.internal.example, " +
 			"and nothing in the output shows the document is wrong",
-	}, { // Test 7: Output the session cut short may have held the error, so the exit stands.
+	}, { // Test 7: Output the session cut short is not a ground for a verdict.
 		Cmd:        "tool sync",
 		Output:     "synced one more record\n",
 		Code:       2,
 		Truncated:  true,
-		WantStatus: StatusFail,
-		WantDetail: "exited 2, and its output ran past what the session keeps: synced one more record",
+		WantStatus: StatusBlocked,
+		WantReason: ReasonNoEvidence,
+		WantDetail: "exited 2: synced one more record, and nothing at the start or the end of its long " +
+			"output shows the document is wrong",
 	}, { // Test 8: A death by a fatal signal convicts as a crash.
 		Cmd:        "tool check",
 		Output:     "checking\n",

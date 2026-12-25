@@ -159,6 +159,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "kibble: "+printableText(n, os.Getenv("GITHUB_ACTIONS") == "true"))
 	}
 	results := runAll(ctx, runner, steps, cfg.Workers)
+	confirmHosts(ctx, results, systemHosts, hostWaits)
 	if ctx.Err() != nil {
 		fmt.Fprintln(os.Stderr, "kibble: interrupted")
 		os.Exit(130)

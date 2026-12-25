@@ -36,9 +36,10 @@ func rejection(cmd string, l kplan.PlanLine, o lineOutcome) (evidence.Rejection,
 }
 
 // provenRejection returns the parser refusal that settles a line whatever else
-// it printed. Only a tool the document installs answers for the document:
-// another one, such as cargo without a subcommand's program, can lack what the
-// reader has. A refusal that names a word settles the line when the document
+// it printed. Only a tool the document installs answers for the document, whether
+// the plan names it or the install brought it along. Another one, such as cargo
+// without a subcommand's program, can lack what the reader has. A refusal that
+// names a word settles the line when the document
 // wrote the word. One that names none, such as a wrong argument count, settles
 // it only when the line is one command with nothing for the shell to expand,
 // since an empty variable changes the count too.
@@ -51,7 +52,7 @@ func provenRejection(cmd, out string, o lineOutcome) (evidence.Rejection, bool) 
 	ran, expanded := false, false
 	for _, c := range line.Cmds {
 		inner := shell.Invoked(c)
-		if !slices.Contains(o.tools, inner.Name()) || o.code == 0 && !c.Discarded {
+		if !slices.Contains(o.tools, inner.Name()) && !o.given[inner.Name()] || o.code == 0 && !c.Discarded {
 			continue
 		}
 		ran = true
@@ -99,6 +100,8 @@ var (
 	// reHelpHead matches the line that opens a block of a help screen.
 	reHelpHead = regexp.MustCompile(`(?i)^\s*(?:usage(?: of [^:]+)?:|usage$|` +
 		`[\w ()-]{0,40}\b(?:commands|subcommands|options|flags|arguments|examples|aliases):\s*$)`)
+	// reUsageHead matches the line that opens a usage screen.
+	reUsageHead = regexp.MustCompile(`(?i)^\s*usage(?: of [^:]+)?(?::|$)`)
 	// reHelpHint matches a line that only sends the reader to the help.
 	reHelpHint = regexp.MustCompile("(?i)^\\s*(?:run|try|see|use|for (?:more|usage)\\b[^,]*,? (?:run|try|see|use))\\b" +
 		".*(?:--help|['\"`][^'\"`]*\\bhelp\\b)")
@@ -107,10 +110,20 @@ var (
 // withoutHelp returns the output without the help screen a parser prints with
 // its error. What a help screen describes, a login, a terminal, an API key, is
 // something the tool can do and not something that happened.
-func withoutHelp(output string) string {
+//
+// A parser that refuses a word prints its error and then its usage, and what
+// follows the usage is help to the end, prose included. That holds where the
+// line is one command. After a second one, the end can be that one's words.
+func withoutHelp(cmd, output string) string {
+	line, ok := shell.Parse(cmd)
+	alone := ok && len(line.Cmds) == 1
 	var out []string
-	in := false
+	in, refused := false, false
 	for _, l := range strings.Split(output, "\n") {
+		if refused && reUsageHead.MatchString(l) {
+			break
+		}
+		refused = refused || alone && refusesUsage(l)
 		switch {
 		case reHelpHead.MatchString(l):
 			in = true

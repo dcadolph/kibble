@@ -69,7 +69,7 @@ func withheldInOutput(o lineOutcome, said string) string {
 // out crashed without a word about it. That crash is the tool's own, while one
 // that reports the file missing is kibble's doing.
 func crashedBesideWithheld(name string, o lineOutcome) bool {
-	return withheldFile(name, o) != "" && crashed(o.output) && withheldInOutput(o, withoutHelp(o.output)) == ""
+	return withheldFile(name, o) != "" && crashed(o.output) && withheldInOutput(o, withoutHelp("", o.output)) == ""
 }
 
 // withheldResult reads a line that failed for a file kibble left out. The line
