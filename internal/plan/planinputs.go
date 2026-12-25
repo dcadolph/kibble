@@ -451,7 +451,7 @@ func moduledPath(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	b, err := checkout.ReadFile(dir, "go.mod")
 	if err != nil {
 		return ""
 	}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 )
 
@@ -46,7 +47,7 @@ func checkoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 // goCheckoutBuild builds a Go module's main package with go install, from the
 // root when the root is one, else from the cmd/ directory pickBinary selects.
 func goCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
-	body, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	body, err := checkout.ReadFile(dir, "go.mod")
 	if err != nil {
 		return kplan.PlanInstall{}, false
 	}
@@ -55,7 +56,7 @@ func goCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 		return kplan.PlanInstall{}, false
 	}
 	base := path.Base(stripMajor(string(m[1])))
-	if isMainPackage(dir) {
+	if isMainPackage(dir, ".") {
 		if !reBinName.MatchString(base) {
 			return kplan.PlanInstall{}, false
 		}
@@ -64,13 +65,13 @@ func goCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 			Route: kplan.RouteSource,
 		}, true
 	}
-	ents, err := os.ReadDir(filepath.Join(dir, "cmd"))
+	ents, err := checkout.ReadDir(dir, "cmd")
 	if err != nil {
 		return kplan.PlanInstall{}, false
 	}
 	var mains []string
 	for _, e := range ents {
-		if e.IsDir() && isMainPackage(filepath.Join(dir, "cmd", e.Name())) {
+		if e.IsDir() && isMainPackage(dir, path.Join("cmd", e.Name())) {
 			mains = append(mains, e.Name())
 		}
 	}
@@ -84,9 +85,10 @@ func goCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
 	}, true
 }
 
-// isMainPackage reports whether dir holds a non-test Go file of package main.
-func isMainPackage(dir string) bool {
-	ents, err := os.ReadDir(dir)
+// isMainPackage reports whether the directory sub of dir holds a non-test Go
+// file of package main.
+func isMainPackage(dir, sub string) bool {
+	ents, err := checkout.ReadDir(dir, sub)
 	if err != nil {
 		return false
 	}
@@ -96,7 +98,11 @@ func isMainPackage(dir string) bool {
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.PackageClauseOnly)
+		body, err := checkout.ReadFile(dir, path.Join(sub, name))
+		if err != nil {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, body, parser.PackageClauseOnly)
 		if err == nil && f.Name.Name == "main" {
 			return true
 		}
@@ -108,7 +114,7 @@ func isMainPackage(dir string) bool {
 // locked when the checkout carries a lock file, as a release build would be. A
 // workspace root with no package of its own is left alone.
 func rustCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
-	body, err := os.ReadFile(filepath.Join(dir, "Cargo.toml"))
+	body, err := checkout.ReadFile(dir, "Cargo.toml")
 	if err != nil {
 		return kplan.PlanInstall{}, false
 	}
@@ -147,7 +153,7 @@ const checkoutVenv = "/opt/kibble-tool"
 // poetry's checkout, removed poetry's own dependencies, and the 39 lines after
 // it crashed on a missing module.
 func pythonCheckoutBuild(dir, repo string) (kplan.PlanInstall, bool) {
-	body, err := os.ReadFile(filepath.Join(dir, "pyproject.toml"))
+	body, err := checkout.ReadFile(dir, "pyproject.toml")
 	if err != nil {
 		return kplan.PlanInstall{}, false
 	}

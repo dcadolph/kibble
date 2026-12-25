@@ -134,3 +134,159 @@ func TestIgnoredREADME(t *testing.T) {
 		t.Errorf("README = %q, %v, want docs/README.md", name, err)
 	}
 }
+
+// TestStrayDocuments checks that a page is not read when it leads outside the
+// checkout, into .git, or to a file the gate closes, that leave given to a link
+// is not leave given to its file, and that the report names each page.
+func TestStrayDocuments(t *testing.T) {
+	t.Parallel()
+	page := func(cmd string) string { return "# P\n\n```sh\n" + cmd + "\n```\n" }
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "repo")
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init", "-q")
+	writeRepoFile(t, parent, "above.md", page("demo above"))
+	writeRepoFile(t, dir, ".git/page.md", page("demo git"))
+	writeRepoFile(t, dir, ".gitignore", "secret.md\n")
+	writeRepoFile(t, dir, "secret.md", page("demo secret"))
+	writeRepoFile(t, dir, "notes.md", page("demo guide"))
+	writeRepoFile(t, dir, "README.md", page("npm install -g demo")+page("demo readme"))
+	for name, target := range map[string]string{
+		"docs/above.md": "../../above.md", "docs/git.md": "../.git/page.md",
+		"docs/linked.md": "../secret.md", "docs/guide.md": "../notes.md",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		above  = "docs/above.md is a link that leads outside the repository. It was not read."
+		inGit  = "docs/git.md is a link that leads inside a git directory. It was not read."
+		linked = "docs/linked.md is a link to secret.md, which git ignores. It was not read."
+		named  = "../above.md is outside the repository. It was not read."
+	)
+	tests := []struct {
+		Name        string
+		Docs        string
+		SendIgnored bool
+		WantDocs    []string
+		WantNotes   []string
+	}{
+		{Name: "default", WantDocs: []string{"README.md", "docs/guide.md"},
+			WantNotes: []string{above, inGit, linked}},
+		{Name: "link named", Docs: "docs/linked.md, ../above.md, docs/git.md", SendIgnored: true,
+			WantDocs: []string{"README.md", "docs/guide.md"}, WantNotes: []string{above, inGit, linked, named}},
+		{Name: "file named", Docs: "secret.md", SendIgnored: true,
+			WantDocs:  []string{"README.md", "docs/guide.md", "docs/linked.md", "secret.md"},
+			WantNotes: []string{above, inGit}},
+	}
+	for _, test := range tests {
+		t.Run(test.Name, func(t *testing.T) {
+			writeRepoFile(t, dir, ".kibble.yml", "version: 1\nexamples:\n  docs: ["+test.Docs+"]\n")
+			steps, plans, problems := collect([]string{dir}, true, test.SendIgnored)
+			if len(plans) != 1 || len(problems) != 0 {
+				t.Fatalf("got %d plans and problems %+v, want one plan", len(plans), problems)
+			}
+			var docs []string
+			for _, s := range plans[0].Steps {
+				if !slices.Contains(docs, s.Doc) {
+					docs = append(docs, s.Doc)
+				}
+			}
+			if diff := cmp.Diff(test.WantDocs, docs); diff != "" {
+				t.Errorf("documents mismatch (-want +got):\n%s", diff)
+			}
+			var notes []string
+			for _, s := range steps {
+				notes = append(notes, s.gateNotes...)
+			}
+			for _, note := range test.WantNotes {
+				if !slices.Contains(notes, note) {
+					t.Errorf("notes lack %q: %q", note, notes)
+				}
+			}
+			if test.SendIgnored && test.Name == "file named" && slices.Contains(notes, linked) {
+				t.Errorf("a link to a file the run allowed was refused: %q", notes)
+			}
+		})
+	}
+}
+
+// TestStrayREADME checks that a README that is a link to an ignored file, or
+// out of the checkout, is not read.
+func TestStrayREADME(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{"secret.md", "../above.md"} {
+		parent := t.TempDir()
+		dir := filepath.Join(parent, "repo")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "init", "-q")
+		page := "# P\n\n```sh\nnpm install -g secretly\n```\n"
+		writeRepoFile(t, parent, "above.md", page)
+		writeRepoFile(t, dir, "secret.md", page)
+		writeRepoFile(t, dir, ".gitignore", "secret.md\n")
+		if err := os.Symlink(target, filepath.Join(dir, "README.md")); err != nil {
+			t.Fatal(err)
+		}
+		steps, _, problems := collect([]string{dir}, true, false)
+		if len(steps) != 0 || len(problems) != 1 || problems[0].Status != StatusError ||
+			!strings.Contains(strings.Join(problems[0].Step.gateNotes, " "), "README.md is a link") {
+			t.Errorf("%s: steps %+v problems %+v, want one error that names the link", target, steps, problems)
+		}
+	}
+}
+
+// TestStrayConfig checks that a .kibble.yml that leads outside the checkout, or
+// to a file git ignores, is refused without quoting what it holds.
+func TestStrayConfig(t *testing.T) {
+	t.Parallel()
+	for target, want := range map[string]string{
+		"../token":   ".kibble.yml is a link that leads outside the repository",
+		".env":       "it is a link to .env, which git ignores",
+		"shared.yml": "",
+	} {
+		parent := t.TempDir()
+		dir := filepath.Join(parent, "repo")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "init", "-q")
+		writeRepoFile(t, parent, "token", "hunter2\n")
+		writeRepoFile(t, dir, ".env", "hunter2\n")
+		writeRepoFile(t, dir, "shared.yml", "version: 1\n")
+		writeRepoFile(t, dir, ".gitignore", ".env\n")
+		writeRepoFile(t, dir, "README.md", "# P\n\n```sh\nnpm install -g demo\ndemo run\n```\n")
+		if err := os.Symlink(target, filepath.Join(dir, ".kibble.yml")); err != nil {
+			t.Fatal(err)
+		}
+		_, _, problems := collect([]string{dir}, true, false)
+		var details []string
+		for _, p := range problems {
+			details = append(details, p.Detail)
+		}
+		all := strings.Join(details, "\n")
+		if strings.Contains(all, "hunter2") || !strings.Contains(all, want) || (want == "") != (len(problems) == 0) {
+			t.Errorf("%s: problems %q, want %q", target, all, want)
+		}
+	}
+}
+
+// TestUnlistedCheckout checks that no document is read when git will not list
+// the checkout and its index cannot be read.
+func TestUnlistedCheckout(t *testing.T) {
+	t.Parallel()
+	dir := newNotesRepo(t)
+	writeRepoFile(t, dir, ".git/config", "[core]\n\trepositoryformatversion = 99\n")
+	if err := os.Remove(filepath.Join(dir, ".git", "index")); err != nil {
+		t.Fatal(err)
+	}
+	steps, plans, problems := collect([]string{dir}, true, false)
+	if len(steps) != 0 || len(plans) != 0 || len(problems) != 1 || problems[0].Status != StatusError ||
+		!strings.Contains(problems[0].Detail, "no document was read") {
+		t.Errorf("steps %+v plans %d problems %+v, want one error", steps, len(plans), problems)
+	}
+}

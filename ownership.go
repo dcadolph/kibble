@@ -4,12 +4,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dcadolph/kibble/internal/checkout"
 )
 
 // repoNames is what a repository calls its own tool: its directory name and
@@ -89,7 +90,7 @@ func ownedNames(dir, repo string) repoNames {
 			}
 			return nil
 		}
-		body, rerr := os.ReadFile(p)
+		body, rerr := checkout.ReadFile(dir, rel)
 		if rerr != nil {
 			return nil
 		}

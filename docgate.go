@@ -1,9 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -22,8 +22,10 @@ type docGate struct {
 	// allowed holds the documents the configuration named that are read
 	// although the session is not sent them.
 	allowed map[string]bool
-	// passed are the documents left unread, sorted.
+	// passed are the documents left unread for what git says of them, sorted.
 	passed []string
+	// strayed are the documents left unread for where they lead, sorted.
+	strayed []string
 	// refused are the documents the configuration named that need the
 	// -send-ignored flag to be read.
 	refused []string
@@ -43,8 +45,15 @@ func newDocGate(files *checkout.Listing, asked []string, sendIgnored bool) *docG
 			g.allowed[name] = true
 			continue
 		}
-		if info, err := os.Stat(filepath.Join(files.Dir, name)); err == nil && !info.IsDir() {
+		if info, err := checkout.Stat(files.Dir, name); err == nil && !info.IsDir() {
 			g.refused = append(g.refused, name)
+		}
+	}
+	// A page the walk never reaches, such as one above the checkout, is still
+	// one the configuration asked for.
+	for _, name := range asked {
+		if name = path.Clean(filepath.ToSlash(name)); g.astray(name) != "" {
+			g.strayed = append(g.strayed, name)
 		}
 	}
 	_ = filepath.WalkDir(files.Dir, func(p string, d fs.DirEntry, err error) error {
@@ -66,12 +75,18 @@ func newDocGate(files *checkout.Listing, asked []string, sendIgnored bool) *docG
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		if g.closed(rel) && !slices.Contains(g.refused, rel) {
+		switch {
+		case slices.Contains(g.refused, rel), slices.Contains(g.strayed, rel):
+		case g.astray(rel) != "":
+			g.strayed = append(g.strayed, rel)
+		case g.closed(rel):
 			g.passed = append(g.passed, rel)
 		}
 		return nil
 	})
 	sort.Strings(g.passed)
+	sort.Strings(g.strayed)
+	g.strayed = slices.Compact(g.strayed)
 	return g
 }
 
@@ -82,7 +97,26 @@ func (g *docGate) closed(rel string) bool {
 		return false
 	}
 	rel = path.Clean(filepath.ToSlash(rel))
-	return !g.allowed[rel] && g.files.Why(rel) != ""
+	return !g.allowed[rel] && g.files.Why(rel) != "" || g.astray(rel) != ""
+}
+
+// astray says where the document at rel leads when that is somewhere kibble
+// does not read, in words that follow its name, or returns empty. A document
+// shows whatever its link ends at, so the end has to pass the gate too, and
+// leave given to the link is not leave given to the file.
+func (g *docGate) astray(rel string) string {
+	target, err := checkout.Resolve(g.files.Dir, rel)
+	var stray *checkout.StrayError
+	if errors.As(err, &stray) {
+		return stray.Reason()
+	}
+	if err != nil || target == rel || g.allowed[target] {
+		return ""
+	}
+	if why := g.files.Why(target); why != "" {
+		return fmt.Sprintf("is a link to %s, which %s", fileNames([]string{target}), why)
+	}
+	return ""
 }
 
 // notes says which documents were left unread, one sentence each.
@@ -101,6 +135,15 @@ func (g *docGate) notes() []string {
 			note += ": " + fileNames(g.passed)
 		}
 		out = append(out, note+".")
+	}
+	for i, name := range g.strayed {
+		if i == maxNamedFiles {
+			more := len(g.strayed) - i
+			out = append(out, fmt.Sprintf("%d more %s kibble does not read. %s not read.", more,
+				plural(more, "document leads where", "documents lead where"), plural(more, "It was", "They were")))
+			break
+		}
+		out = append(out, fmt.Sprintf("%s %s. It was not read.", fileNames([]string{name}), g.astray(name)))
 	}
 	for _, name := range g.refused {
 		out = append(out, refusedNote(g.files, name, "read"))

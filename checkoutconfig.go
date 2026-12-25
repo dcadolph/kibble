@@ -2,9 +2,7 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -59,7 +57,7 @@ func readsOwnConfig(run *exampleRun, plan *kplan.Plan, step, line int, bins map[
 		if stack[path.Join(sessionRepoDir, name)] {
 			return fmt.Sprintf("read the checkout's own %s, which loads %s", name, module)
 		}
-		body, err := os.ReadFile(filepath.Join(plan.Dir, name))
+		body, err := checkout.ReadFile(plan.Dir, name)
 		if err != nil || !namesModule(withoutCommentLines(name, string(body)), module) {
 			continue
 		}
@@ -206,7 +204,7 @@ func importsModule(dir string, kept checkout.Set, configs []string, module strin
 		if !scriptExtensions[ext] || slices.Contains(configs, f) {
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f)))
+		body, err := checkout.ReadFile(dir, f)
 		if err != nil {
 			continue
 		}

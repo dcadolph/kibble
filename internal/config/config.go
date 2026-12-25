@@ -10,6 +10,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,6 +18,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dcadolph/kibble/internal/checkout"
 )
 
 // fileConfig is the root of a repo's .kibble.yml file.
@@ -83,13 +86,16 @@ type StepRule struct {
 	ReadyLog string `yaml:"readyLog"`
 }
 
+// FileName is the configuration file at the top of a repository.
+const FileName = ".kibble.yml"
+
 // LoadExamplesConfig reads .kibble.yml from a repo directory. A missing file
 // returns nil config and no error; a malformed file returns the error so the
 // run can name it rather than silently ignoring the owner's intent.
 func LoadExamplesConfig(dir string) (*ExamplesConfig, error) {
-	b, err := os.ReadFile(filepath.Join(dir, ".kibble.yml"))
+	b, err := checkout.ReadFile(dir, FileName)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, err
