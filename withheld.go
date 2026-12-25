@@ -64,6 +64,13 @@ func withheldInOutput(o lineOutcome) string {
 	return ""
 }
 
+// crashedBesideWithheld reports whether a line that names a file kibble left
+// out crashed without a word about it. That crash is the tool's own, while one
+// that reports the file missing is kibble's doing.
+func crashedBesideWithheld(name string, o lineOutcome) bool {
+	return withheldFile(name, o) != "" && crashed(o.output) && withheldInOutput(o) == ""
+}
+
 // withheldResult reads a line that failed for a file kibble left out. The line
 // was not tested as written, and the file is one a fresh clone lacks too.
 func withheldResult(lr lineResult, why, tail string) lineResult {
