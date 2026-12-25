@@ -281,6 +281,12 @@ func TestSecretName(t *testing.T) {
 		{Name: "credentials.json", Want: true},      // Test 15
 		{Name: "keyboard.go", Want: false},          // Test 16
 		{Name: "secrets.env/notes.md", Want: false}, // Test 17
+		{Name: "credentials", Want: true},           // Test 18
+		{Name: "aws/.credentials", Want: true},      // Test 19
+		{Name: ".Credentials.YAML", Want: true},     // Test 20
+		{Name: "credentials.go", Want: false},       // Test 21
+		{Name: "credentials_test.py", Want: false},  // Test 22
+		{Name: "credentials.md", Want: false},       // Test 23
 	}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

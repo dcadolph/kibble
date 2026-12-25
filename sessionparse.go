@@ -407,7 +407,7 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				lr.Status = StatusTimeout
 				lr.Detail = "session ended while this line ran"
 				ended = true
-			case l.Need != "" && o.missing && o.code != 0 && !o.background:
+			case l.Need != "" && o.missing && o.code != 0 && !o.background && !crashedBesideWithheld(l.Need, o):
 				// The file was absent when the line started and the line did not
 				// pass. Whether that is the document's gap depends on whether
 				// everything before it in the document ran: a line kibble did

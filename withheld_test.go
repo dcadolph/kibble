@@ -129,9 +129,19 @@ func TestLineNeedingIgnoredFile(t *testing.T) {
 		{Name: "refused flag beside a mention", Line: "tool up --bogus", Code: 2,
 			Output:     "reading .env\nerror: unknown flag: --bogus",
 			WantStatus: StatusFail},
-		{Name: "crash", Line: "tool up", Code: 2,
+		{Name: "crash that names the file", Line: "tool up", Code: 2,
 			Output:     "could not read .env\npanic: runtime error: index out of range [0]\n\ngoroutine 1 [running]:",
-			WantStatus: StatusFail},
+			WantStatus: StatusBlocked, WantDetail: needsEnv},
+		{Name: "traceback over the file", Line: "tool run --config .env", Code: 1, Absent: true,
+			Output: "Traceback (most recent call last):\n  File \"t.py\", line 1, in <module>\n" +
+				"FileNotFoundError: [Errno 2] No such file or directory: '.env'",
+			WantStatus: StatusBlocked, WantDetail: needsEnv},
+		{Name: "crash that only mentions the file", Line: "tool up", Code: 2,
+			Output:     "reading .env\npanic: runtime error: index out of range [0]\n\ngoroutine 1 [running]:",
+			WantStatus: StatusFail, WantDetail: "crashed with exit 2"},
+		{Name: "crash on a line that names the file", Line: "tool run --config .env", Code: 2, Absent: true,
+			Output:     "panic: runtime error: index out of range [0]\n\ngoroutine 1 [running]:",
+			WantStatus: StatusFail, WantDetail: "crashed with exit 2"},
 	}
 	for _, test := range tests {
 		t.Run(test.Name, func(t *testing.T) {

@@ -20,7 +20,8 @@ is asked the same way.
 - A tracked file is always sent, even one named `.env`. It is in the repository already.
 - An untracked file named like a secret is left out although git does not ignore it: `.env`
   and `.env.*` other than `example`, `sample`, and `template`, `*.pem`, `*.key`, SSH private
-  keys such as `id_rsa`, `.netrc`, `.npmrc`, and `credentials*`. The report names each one.
+  keys such as `id_rsa`, `.netrc`, `.npmrc`, and `credentials` or `.credentials`, bare or as
+  a data file such as `credentials.json`. The report names each one.
   A secret under another name that git does not ignore is sent, so ignore it.
 - A link is never followed, so nothing outside the checkout is read through one.
 - `include` in `.kibble.yml` adds one file back by its exact path, and the report names each

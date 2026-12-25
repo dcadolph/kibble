@@ -97,6 +97,11 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusVerified
 		lr.Detail = fmt.Sprintf("exit %d is documented behavior: the document shows this output",
 			o.code)
+	case withheldInOutput(o) != "":
+		// The tool named a file of the checkout as missing, and kibble is why:
+		// it was never sent. A crash that says so is no different, so this is read
+		// before the crashes.
+		lr = withheldResult(lr, withheldInOutput(o), tail)
 	case crashed(o.output) && crashWantsInput(o.output):
 		lr.Status = StatusSkipped
 		lr.Reason = ReasonInteractive
@@ -125,10 +130,6 @@ func classifyLineResult(lr lineResult, l kplan.PlanLine, o lineOutcome, wrapped 
 		lr.Status = StatusFail
 		lr.Detail = fmt.Sprintf("crashed with exit %d: %s", o.code, tail)
 		lr.sig, lr.sigLine, _ = findSignature(lr.Cmd, o)
-	case withheldInOutput(o) != "":
-		// The tool named a file of the checkout as missing, and kibble is why:
-		// git ignores it, so it was never sent.
-		lr = withheldResult(lr, withheldInOutput(o), tail)
 	case o.code == 127 || reNoExec.MatchString(o.output) ||
 		missingCommandName(lr.Cmd, o.output) != "":
 		lr.Status = StatusSkipped
