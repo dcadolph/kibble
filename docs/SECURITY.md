@@ -11,11 +11,11 @@ is mounted in. The repository is streamed in as a tar.
 
 ## What leaves your machine
 
-kibble sends no ignored files and no credentials of yours, except files your
-`.kibble.yml` names. The session receives what git tracks, and the untracked files git
-does not ignore, so work in progress is still tested. `git ls-files` answers that, so
-nested ignore files, `.git/info/exclude`, and your global excludes all count. A submodule
-is asked the same way.
+kibble sends no ignored files and no credentials of yours, unless your `.kibble.yml` names
+the file and you run with `-send-ignored`. The session receives what git tracks, and the
+untracked files git does not ignore, so work in progress is still tested. `git ls-files`
+answers that, so nested ignore files, `.git/info/exclude`, and your global excludes all
+count. A submodule is asked the same way.
 
 - A tracked file is always sent, even one named `.env`. It is in the repository already.
 - An untracked file named like a secret is left out although git does not ignore it: `.env`
@@ -24,15 +24,19 @@ is asked the same way.
   a data file such as `credentials.json`. The report names each one.
   A secret under another name that git does not ignore is sent, so ignore it.
 - A link is never followed, so nothing outside the checkout is read through one.
-- `include` in `.kibble.yml` adds one file back by its exact path, and the report names each
-  file it sent. See [CONFIG.md](CONFIG.md). It never reaches into `.git`. In a checkout you
-  did not write, read that file first, since it can name an ignored file of yours.
+- `include` in `.kibble.yml` asks for one file by its exact path, and never one in `.git`.
+  A file git ignores, or an untracked one named like a secret, is sent only when the run also
+  has `-send-ignored`, since a pull request can edit `.kibble.yml`. The flag alone sends
+  nothing, the Action's `send-ignored` input is off by default, and `-mcp` never turns it on.
+  The report names each file sent and each one refused. See [CONFIG.md](CONFIG.md). In a
+  checkout you did not write, read its `.kibble.yml` before you use the flag.
 - A directory that is not a git checkout is sent without the files named like a secret, and
   the report says git could not be asked. In a git checkout where git will not answer, only
   the files its index tracks are sent, and nothing is when the index cannot be read.
 
-kibble still reads documents on your machine to plan the run, and the commands in them are
-what the container executes.
+kibble reads documents on your machine to plan the run, and the commands in them are what the
+container executes. A document kept from the session by the rules above is not read either, so
+a private page git ignores stays private. The report says how many were left unread.
 
 A documented source build (`./configure`, `make`, `make install`) is the one case that
 receives something else. It is sent the history of `HEAD` and the tags on that history, so

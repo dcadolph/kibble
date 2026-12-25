@@ -162,7 +162,8 @@ func holdsMarkdown(dir string) bool {
 // every original, because a run reads only the first maxReplayDocs documents
 // and a site such as fastapi's, with docs/de sorting before docs/en, otherwise
 // spent the whole budget on German copies and never reached the English pages.
-func replayDocs(dir, readme string, cfg *config.ExamplesConfig) []string {
+// A document gate closes is left out.
+func replayDocs(dir, readme string, cfg *config.ExamplesConfig, gate *docGate) []string {
 	if dir == "" {
 		return []string{readme}
 	}
@@ -190,7 +191,7 @@ func replayDocs(dir, readme string, cfg *config.ExamplesConfig) []string {
 			}
 			return nil
 		}
-		if !replayable(d.Name()) || seen[rel] {
+		if !replayable(d.Name()) || seen[rel] || gate.closed(rel) {
 			return nil
 		}
 		base := strings.ToLower(strings.TrimSuffix(d.Name(), filepath.Ext(d.Name())))
@@ -220,7 +221,7 @@ func replayDocs(dir, readme string, cfg *config.ExamplesConfig) []string {
 			out = append(out, f)
 		}
 	}
-	return applyDocRules(out, readme, cfg)
+	return applyDocRules(out, readme, cfg, gate)
 }
 
 // translationLangs are the language tags documentation sites name their
@@ -311,8 +312,9 @@ func isInstallIndex(base, parent string) bool {
 // relative to dir, with the README first. Install instructions live in the
 // README and in install-named documents, in the tree or under a docs
 // directory, so those are read and nothing else is, to keep a stray command in
-// an unrelated document from becoming a step.
-func installDocs(dir, readme string) []string {
+// an unrelated document from becoming a step. A document gate closes is left
+// out.
+func installDocs(dir, readme string, gate *docGate) []string {
 	if dir == "" {
 		return []string{readme}
 	}
@@ -333,7 +335,7 @@ func installDocs(dir, readme string) []string {
 			}
 			return nil
 		}
-		if !docExtensions[strings.ToLower(filepath.Ext(d.Name()))] || seen[rel] {
+		if !docExtensions[strings.ToLower(filepath.Ext(d.Name()))] || seen[rel] || gate.closed(rel) {
 			return nil
 		}
 		base := strings.ToLower(strings.TrimSuffix(d.Name(), filepath.Ext(d.Name())))
@@ -357,7 +359,8 @@ func installDocs(dir, readme string) []string {
 // applyDocRules lets a repository settle what the convention cannot: docs adds
 // a document the rules skip, skipDocs drops one they pick up. The README is
 // never dropped, since a repository with no runnable README has nothing to say.
-func applyDocRules(docs []string, readme string, cfg *config.ExamplesConfig) []string {
+// A document gate closes is not added.
+func applyDocRules(docs []string, readme string, cfg *config.ExamplesConfig, gate *docGate) []string {
 	if cfg == nil {
 		return docs
 	}
@@ -366,7 +369,7 @@ func applyDocRules(docs []string, readme string, cfg *config.ExamplesConfig) []s
 		have[d] = true
 	}
 	for _, d := range cfg.Docs {
-		if !have[d] {
+		if !have[d] && !gate.closed(d) {
 			have[d] = true
 			docs = append(docs, d)
 		}

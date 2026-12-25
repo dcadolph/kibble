@@ -58,6 +58,9 @@ type runOptions struct {
 	// BrewInstall runs documented brew installs instead of checking that the
 	// formula exists.
 	BrewInstall bool
+	// SendIgnored reports whether files and documents .kibble.yml names are
+	// used although git ignores them or their names say they hold a secret.
+	SendIgnored bool
 }
 
 // main parses flags, collects install steps, runs them, and reports.
@@ -78,6 +81,8 @@ func main() {
 		"propose a .kibble.yml using a configured model and exit")
 	flag.BoolVar(&cfg.BrewInstall, "brew-install", false,
 		"run documented brew installs for real instead of checking the formula exists")
+	flag.BoolVar(&cfg.SendIgnored, "send-ignored", false,
+		"allow the ignored and secret-named files that .kibble.yml asks for")
 	flag.BoolVar(&cfg.MCP, "mcp", false,
 		"serve the Model Context Protocol over stdio so an agent can drive kibble")
 	flag.Parse()
@@ -85,6 +90,9 @@ func main() {
 	if cfg.MCP {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		if cfg.SendIgnored {
+			fmt.Fprintln(os.Stderr, "kibble: -send-ignored has no effect with -mcp")
+		}
 		// A client closing the pipe ends the session, which is how a stdio
 		// server is meant to finish rather than a failure to report.
 		if err := serveMCP(ctx, cfg); err != nil && ctx.Err() == nil &&
@@ -106,7 +114,7 @@ func main() {
 	// use it rather than reporting nothing found.
 	paths := flag.Args()
 	if len(paths) == 0 {
-		if _, _, err := readREADME("."); err != nil {
+		if _, _, err := readREADME(".", nil); err != nil {
 			fmt.Fprintln(os.Stderr, "usage: kibble [flags] [repo-path...]")
 			fmt.Fprintln(os.Stderr, "with no path, kibble checks the current directory")
 			os.Exit(2)
@@ -117,7 +125,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	steps, plans, problems := collect(paths, cfg.Examples || cfg.Plan || cfg.Suggest)
+	steps, plans, problems := collect(paths, cfg.Examples || cfg.Plan || cfg.Suggest, cfg.SendIgnored)
 	if cfg.Suggest {
 		os.Exit(suggestConfigs(ctx, os.Stdout, plans))
 	}
@@ -232,7 +240,8 @@ func kibbleVersion() string {
 // and, when examples are on, builds an example plan per repo. It also returns
 // a result per repository kibble could not read, so a path with no README and
 // a malformed config both reach the report instead of passing as silence.
-func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Result) {
+// sendIgnored lets a .kibble.yml use files git ignores.
+func collect(paths []string, examples, sendIgnored bool) ([]InstallStep, []*kplan.Plan, []Result) {
 	var out []InstallStep
 	var plans []*kplan.Plan
 	var problems []Result
@@ -240,11 +249,25 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 	// the daemon's, not the one kibble was built for.
 	arch := sandbox.HostPlatform(context.Background()).Arch
 	nameFrom := map[string]string{}
+	gates := map[string]*docGate{}
 	for _, p := range paths {
 		origin := originRepo(p)
 		repo, from := toolName(p, origin)
 		nameFrom[repo] = from
-		md, name, err := readREADME(p)
+		var cfg *config.ExamplesConfig
+		var cfgErr error
+		if examples {
+			cfg, cfgErr = config.LoadExamplesConfig(p)
+		}
+		opts := checkout.Options{SendIgnored: sendIgnored, Skip: tarSkipDirs}
+		var asked []string
+		if cfg != nil {
+			opts.Include, asked = cfg.Include, cfg.Docs
+		}
+		co := checkout.List(p, opts)
+		gate := newDocGate(co, asked, sendIgnored)
+		gates[p] = gate
+		md, name, err := readREADME(p, gate)
 		if err != nil {
 			problems = append(problems, Result{
 				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
@@ -266,7 +289,7 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		for i := range steps {
 			installSeen[installKey(steps[i])] = true
 		}
-		idocs := installDocs(p, name)
+		idocs := installDocs(p, name, gate)
 		for _, doc := range idocs {
 			if doc == name {
 				continue
@@ -302,10 +325,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		// page because nobody reads it on the way past. A flag cited on a
 		// subcommand whose help never arrived is reported as unverified rather
 		// than as drift, so reading more documents cannot invent a failure.
-		usage := extractUsage(bins, readDocSet(p, name).All)
+		usage := extractUsage(bins, readDocSet(p, name, gate).All)
 		for i := range steps {
 			steps[i].dir = p
 			steps[i].readme = name
+			steps[i].gate = gate
 			if steps[i].Binary != "" {
 				steps[i].Usage = usage[steps[i].Binary]
 			}
@@ -314,12 +338,11 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		if !examples {
 			continue
 		}
-		cfg, err := config.LoadExamplesConfig(p)
-		if err != nil {
+		if cfgErr != nil {
 			problems = append(problems, Result{
 				Step:   InstallStep{Repo: repo, Kind: "config", dir: p, readme: name},
 				Status: StatusError,
-				Detail: fmt.Sprintf("bad .kibble.yml, so examples did not run: %v", err),
+				Detail: fmt.Sprintf("bad .kibble.yml, so examples did not run: %v", cfgErr),
 			})
 			continue
 		}
@@ -343,8 +366,8 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 		// and every document's session inherits them. Reading only the
 		// document being replayed would report a key as undocumented because
 		// the page citing it is a different page.
-		repoSettings := kplan.DocumentedSettingNames(readDocSet(p, name).All)
-		docs := replayDocs(p, name, cfg)
+		repoSettings := kplan.DocumentedSettingNames(readDocSet(p, name, gate).All)
+		docs := replayDocs(p, name, cfg, gate)
 		// A documentation tree can be enormous. mise carries 421 markdown files,
 		// and replaying every one of them spends the whole run before reaching a
 		// verdict, so the repository that most needed checking got none. The
@@ -369,11 +392,6 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 			})
 		}
 		rec := installRecognizer(repo, owned)
-		var include []string
-		if cfg != nil {
-			include = cfg.Include
-		}
-		co := checkout.List(p, include, tarSkipDirs)
 		var merged *kplan.Plan
 		for _, doc := range docs {
 			text := md
@@ -409,6 +427,7 @@ func collect(paths []string, examples bool) ([]InstallStep, []*kplan.Plan, []Res
 			})
 		}
 	}
+	noteGates(gates, out, problems)
 	for i := range out {
 		out[i].nameFrom = nameFrom[out[i].Repo]
 	}
@@ -698,9 +717,10 @@ var readmeFallbackDirs = []string{"docs", "doc"}
 // came from, so an annotation can point at the file the repository has. The
 // directory is listed rather than opened by name, because a case-insensitive
 // filesystem answers to README.md for a file named readme.md and would have
-// kibble annotate a path that does not exist on a case-sensitive host.
-func readREADME(dir string) (string, string, error) {
-	if name, ok := findReadmeName(dir, ".md"); ok {
+// kibble annotate a path that does not exist on a case-sensitive host. A README
+// gate closes is passed by.
+func readREADME(dir string, gate *docGate) (string, string, error) {
+	if name, ok := findReadmeName(dir, "", ".md", gate); ok {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return "", "", err
@@ -711,7 +731,7 @@ func readREADME(dir string) (string, string, error) {
 	// case-insensitive filesystem cannot make kibble name a path that a
 	// case-sensitive host does not have.
 	for _, sub := range readmeFallbackDirs {
-		name, ok := findReadmeName(filepath.Join(dir, sub), ".md")
+		name, ok := findReadmeName(dir, sub, ".md", gate)
 		if !ok {
 			continue
 		}
@@ -725,7 +745,7 @@ func readREADME(dir string) (string, string, error) {
 	// Many older Python projects keep a reStructuredText README and no
 	// Markdown one, so it is read, converted, when no Markdown README is found.
 	for _, sub := range append([]string{""}, readmeFallbackDirs...) {
-		name, ok := findReadmeName(filepath.Join(dir, sub), ".rst")
+		name, ok := findReadmeName(dir, sub, ".rst", gate)
 		if !ok {
 			continue
 		}
@@ -739,16 +759,17 @@ func readREADME(dir string) (string, string, error) {
 	return "", "", fmt.Errorf("no README found")
 }
 
-// findReadmeName lists dir and returns the real name of the first file named
-// readme with extension ext, without regard to case.
-func findReadmeName(dir, ext string) (string, bool) {
+// findReadmeName lists the directory sub of dir and returns the real name of
+// the first file named readme with extension ext, without regard to case, that
+// gate does not close.
+func findReadmeName(dir, sub, ext string, gate *docGate) (string, bool) {
 	want := "readme" + ext
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(filepath.Join(dir, sub))
 	if err != nil {
 		return "", false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(e.Name(), want) {
+		if !e.IsDir() && strings.EqualFold(e.Name(), want) && !gate.closed(filepath.Join(sub, e.Name())) {
 			return e.Name(), true
 		}
 	}

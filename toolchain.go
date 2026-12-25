@@ -393,7 +393,7 @@ func statedPython(dir string) pythonRange {
 			return readPythonRange(m[1])
 		}
 	}
-	text, _, err := readREADME(dir)
+	text, _, err := readREADME(dir, nil)
 	if err != nil {
 		return pythonRange{}
 	}

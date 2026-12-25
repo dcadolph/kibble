@@ -18,7 +18,7 @@ examples:
   packages: [age]
   docs: [walkthrough.md]        # replay a guide the naming convention misses
   skipDocs: [docs/wip.md]       # leave one the convention picks up
-  include: [testdata/ci.env]    # send a file git ignores, by exact path
+  include: [testdata/ci.env]    # with -send-ignored, send a file git ignores
   env:
     TOOL_PROFILE: ci            # exported for every document's session
   substitutions:
@@ -54,13 +54,19 @@ text as a run of whole words, so `match: mytool run` does not select
 on each and a match written the way the document writes it selects the same line.
 
 A session is not sent the files git ignores, or the untracked ones named like a secret, so
-a line that needs one reads `BLOCKED`. `include` sends a file all the same. Each entry is
-the exact path of one file under the repository: a pattern, a directory, a path with `..`,
+a line that needs one reads `BLOCKED`. `include` asks for a file all the same, and the run has
+to allow it with `-send-ignored`, or `send-ignored: true` in the Action. A pull request can
+edit this file, so asking here is not enough. Without the flag the report names the file and
+says it was not sent, which is not an error. An entry git tracks needs no flag, and the flag
+sends nothing that is not named here. Each entry is the exact path of one file under the repository: a pattern, a directory, a path with `..`,
 and anything in `.git` are errors, so nobody sends a secret by accident. The report names
 every file it sent. An entry that is not in the checkout is reported and stops nothing,
 since a fresh clone lacks what git ignores. A session installed by a documented source
-build is sent only the commit, so `include` adds nothing to it. Prefer a `fixtures` entry when the contents can
-be written down, because it works in CI too.
+build is sent only the commit, so `include` adds nothing to it. Prefer a `fixtures` entry
+when the contents can be written down, because it works in CI too.
+
+Documents git ignores are not read, since the reader's clone lacks them. A `docs` entry that
+names one needs `-send-ignored` too. A document that is only untracked is read.
 
 ## Let a model write it
 

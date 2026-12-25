@@ -132,7 +132,7 @@ func TestReplayDocs(t *testing.T) {
 					t.Fatalf("write %s: %v", name, err)
 				}
 			}
-			got := replayDocs(dir, "README.md", test.Cfg)
+			got := replayDocs(dir, "README.md", test.Cfg, nil)
 			if diff := cmp.Diff(test.Want, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}
@@ -190,7 +190,7 @@ func TestInstallDocs(t *testing.T) {
 					t.Fatalf("write %s: %v", name, err)
 				}
 			}
-			got := installDocs(dir, "README.md")
+			got := installDocs(dir, "README.md", nil)
 			if diff := cmp.Diff(test.Want, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("mismatch (-want +got):\n%s", diff)
 			}

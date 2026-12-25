@@ -208,6 +208,7 @@ jobs:
           repo: .
           # args: -strict        # fail on timeouts, smoke failures, drift, and gaps too
           # fail-on-empty: true  # fail when the documents hold nothing kibble can test
+          # send-ignored: true   # allow the ignored files .kibble.yml asks for
 ```
 
 The runner already has Docker. A failed install or example is annotated on the exact
@@ -252,6 +253,7 @@ The exit code tells a script what happened:
 | `-examples` | `true`        | Replay each document's example blocks in the container. |
 | `-plan`     | `false`       | Print the example plans as JSON and exit.       |
 | `-suggest`  | `false`       | Propose a `.kibble.yml` using a model and exit. |
+| `-send-ignored` | `false`   | Allow the ignored and secret-named files `.kibble.yml` asks for. Alone it sends nothing. |
 | `-mcp`      | `false`       | Serve the Model Context Protocol over stdio.    |
 | `-brew-install` | `false`   | Run documented brew installs for real instead of checking the formula exists. |
 
@@ -472,7 +474,8 @@ Reasoning in [docs/DESIGN.md](docs/DESIGN.md).
 ## What kibble does not check
 
 The container is Linux, x86 or ARM depending on the runner, with a network, none of the
-files git ignores, and no credentials of yours, except files your `.kibble.yml` names.
+files git ignores, and no credentials of yours, unless your `.kibble.yml` names the file and
+you run with `-send-ignored`.
 Documentation that only breaks on macOS or Windows, only under musl, only
 behind a proxy or a corporate CA, or only with a private registry configured, is
 documentation kibble cannot speak to. A block whose own prose scopes it to another

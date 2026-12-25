@@ -127,7 +127,7 @@ func TestPlanMarksSyntheticInput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	steps, _, _ := collect([]string{dir}, true)
+	steps, _, _ := collect([]string{dir}, true, false)
 	var found []string
 	for _, s := range steps {
 		if s.plan == nil {

@@ -28,6 +28,13 @@ inputs:
       nothing broken to report.
     required: false
     default: "false"
+  send-ignored:
+    description: >-
+      Allow the files and documents .kibble.yml asks for although git ignores
+      them or their names say they hold a secret. Off by default, since a pull
+      request can edit .kibble.yml.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -103,8 +110,10 @@ runs:
         KIBBLE_ARGS: ${{ inputs.args }}
         KIBBLE_REPO: ${{ inputs.repo }}
         FAIL_ON_EMPTY: ${{ inputs.fail-on-empty }}
+        SEND_IGNORED: ${{ inputs.send-ignored }}
       run: |
         read -r -a args <<< "$KIBBLE_ARGS"
+        if [ "$SEND_IGNORED" = "true" ]; then args+=(-send-ignored); fi
         code=0
         kibble "${args[@]}" "$KIBBLE_REPO" || code=$?
         if [ "$code" -eq 3 ] && [ "$FAIL_ON_EMPTY" != "true" ]; then

@@ -135,7 +135,7 @@ func planTool(_ context.Context, _ *mcpsdk.CallToolRequest, in planInput) (
 	if strings.TrimSpace(in.Path) == "" {
 		return nil, planOutput{}, fmt.Errorf("path is required")
 	}
-	_, plans, problems := collect([]string{in.Path}, true)
+	steps, plans, problems := collect([]string{in.Path}, true, false)
 	if len(problems) > 0 {
 		return nil, planOutput{}, fmt.Errorf("%s", problems[0].Detail)
 	}
@@ -157,6 +157,9 @@ func planTool(_ context.Context, _ *mcpsdk.CallToolRequest, in planInput) (
 		out.Documents = append(out.Documents, doc)
 		out.Notes = append(out.Notes, planNotes(p)...)
 	}
+	for _, s := range steps {
+		out.Notes = append(out.Notes, s.gateNotes...)
+	}
 	text := fmt.Sprintf("%d lines would run, %d would not, across %d documents.",
 		out.Runnable, out.Skipped, len(out.Documents))
 	return textResult(text), out, nil
@@ -164,6 +167,8 @@ func planTool(_ context.Context, _ *mcpsdk.CallToolRequest, in planInput) (
 
 // checkToolFor builds the tool that runs the documented steps, carrying the
 // image, timeout, worker, and brew settings the command line was started with.
+// It never sends an ignored file, since an agent picks the path and no person
+// has read that checkout's .kibble.yml.
 func checkToolFor(cfg runOptions) func(context.Context, *mcpsdk.CallToolRequest, checkInput) (
 	*mcpsdk.CallToolResult, checkOutput, error) {
 	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in checkInput) (
@@ -172,7 +177,7 @@ func checkToolFor(cfg runOptions) func(context.Context, *mcpsdk.CallToolRequest,
 			return nil, checkOutput{}, fmt.Errorf("path is required")
 		}
 		paths := []string{in.Path}
-		steps, _, problems := collect(paths, true)
+		steps, _, problems := collect(paths, true, false)
 		if hasRunnable(steps) {
 			if err := sandbox.Available(ctx); err != nil {
 				return nil, checkOutput{}, fmt.Errorf("kibble needs Docker to run install steps: %w", err)

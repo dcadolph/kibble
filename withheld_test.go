@@ -14,7 +14,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/dcadolph/kibble/internal/checkout"
-	"github.com/dcadolph/kibble/internal/config"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 )
 
@@ -71,7 +70,8 @@ func TestIgnoredFilesStayOnTheHost(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.Name, func(t *testing.T) {
 			t.Parallel()
-			plan := &kplan.Plan{Installs: test.Installs, Checkout: checkout.List(dir, test.Include, tarSkipDirs)}
+			plan := &kplan.Plan{Installs: test.Installs, Checkout: checkout.List(dir, checkout.Options{
+				Include: test.Include, SendIgnored: true, Skip: tarSkipDirs})}
 			var buf bytes.Buffer
 			if _, err := treeTarTo(&buf, dir, sessionSpec(plan, dir)); err != nil {
 				t.Fatal(err)
@@ -190,8 +190,8 @@ func TestGlobOverIgnoredFiles(t *testing.T) {
 func TestReportNamesLeftOutFiles(t *testing.T) {
 	t.Parallel()
 	dir := newIgnoringRepo(t)
-	cfg := &config.ExamplesConfig{Include: []string{"notes.txt", "gone.txt"}}
-	plan := kplan.BuildPlan("tool", dir, "```sh\ntool run\n```\n", []string{"tool"}, nil, cfg, nil)
+	files := checkout.List(dir, checkout.Options{Include: []string{"notes.txt", "gone.txt"}, SendIgnored: true})
+	plan := kplan.BuildCheckoutPlan("tool", files, "```sh\ntool run\n```\n", []string{"tool"}, nil, nil, nil)
 	results := []Result{{Step: InstallStep{Repo: "tool", Kind: "example", plan: plan}, Status: StatusVerified}}
 	want := []string{
 		"Left out 2 files git ignores: .env, dist/.",

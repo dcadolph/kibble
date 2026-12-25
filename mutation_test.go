@@ -65,7 +65,7 @@ func (f fakeTool) probe(r *Result, usage *Usage) {
 // probes are answered by the fake tool, a fake fetcher for brew lookups, then
 // the same flag and coverage checks a real run appends.
 func staticVerdicts(dir string, tool fakeTool, fetch Fetcher) []Result {
-	steps, _, problems := collect([]string{dir}, false)
+	steps, _, problems := collect([]string{dir}, false, false)
 	var results []Result
 	for _, s := range steps {
 		if s.Kind == "brew" {

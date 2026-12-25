@@ -113,7 +113,7 @@ func TestReadDocSet(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all := readDocSet(dir, "README.md").All
+	all := readDocSet(dir, "README.md", nil).All
 	for _, want := range []string{"--keep", "--current"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("doc set missing %q", want)

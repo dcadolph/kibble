@@ -53,6 +53,7 @@ func TestActionEmptyExit(t *testing.T) {
 	tests := []struct {
 		Code        string
 		FailOnEmpty string
+		SendIgnored string
 		WantCode    int
 		WantWarning bool
 	}{
@@ -66,6 +67,10 @@ func TestActionEmptyExit(t *testing.T) {
 		{Code: "2", FailOnEmpty: "false", WantCode: 2},
 		// Test 4: a passing run passes with no warning.
 		{Code: "0", FailOnEmpty: "true", WantCode: 0},
+		// Test 5: send-ignored reaches kibble as its flag.
+		{Code: "0", FailOnEmpty: "false", SendIgnored: "true", WantCode: 0},
+		// Test 6: any other value of send-ignored does not.
+		{Code: "0", FailOnEmpty: "false", SendIgnored: "false", WantCode: 0},
 	}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
@@ -83,6 +88,7 @@ func TestActionEmptyExit(t *testing.T) {
 				"KIBBLE_ARGS=-strict  -json",
 				"KIBBLE_REPO=my repo",
 				"FAIL_ON_EMPTY=" + test.FailOnEmpty,
+				"SEND_IGNORED=" + test.SendIgnored,
 			}
 			out, err := cmd.CombinedOutput()
 			code := 0
@@ -104,6 +110,9 @@ func TestActionEmptyExit(t *testing.T) {
 				t.Fatalf("read args: %v", err)
 			}
 			want := []string{"-strict", "-json", "my repo"}
+			if test.SendIgnored == "true" {
+				want = []string{"-strict", "-json", "-send-ignored", "my repo"}
+			}
 			got := strings.Split(strings.TrimSuffix(string(args), "\n"), "\n")
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("args mismatch (-want +got):\n%s", diff)
