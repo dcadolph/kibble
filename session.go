@@ -293,7 +293,9 @@ done
 	for _, b := range plan.Binaries {
 		bins[b] = true
 	}
-	doc, opened := "", false
+	// moved records that a line of the document has changed directory. Until one
+	// does, every line runs in a repository kibble made.
+	doc, opened, moved := "", false, false
 	for _, s := range plan.Steps {
 		if !opened || s.Doc != doc {
 			if opened {
@@ -311,7 +313,7 @@ done
 			if s.Fresh && s.AssumesRepo {
 				b.WriteString(freshRepo)
 			}
-			doc, opened = s.Doc, true
+			doc, opened, moved = s.Doc, true, false
 		}
 		fmt.Fprintf(&b, "printf '"+markerLead+"KIBBLE-STEP %s START\\n'\n", s.ID)
 		if s.Background {
@@ -364,6 +366,9 @@ done
 			fmt.Fprintf(&b,
 				"printf '"+markerLead+"KIBBLE-LINE %s:%d CODE=%%d CWD=%%s\\n' "+
 					"\"$(__pipecode \"${__ps[@]}\")\" \"$__cwd\"\n", s.ID, i)
+			if moved = moved || changesDir(l.Cmd); moved {
+				writeHistoryProbe(&b, s.ID, i)
+			}
 			if bin, _ := kplan.InvokedBinary(docblock.Flatten(l.Cmd), bins); bin != "" {
 				writeProbe(&b, s.ID, i, bin)
 			}
@@ -395,6 +400,24 @@ func writeProbe(b *strings.Builder, step string, i int, bin string) {
   esac
 fi
 `, q, probeSecs, q, step, i)
+}
+
+// writeHistoryProbe asks, after a line that exited 128, whether the shell
+// stands in a clone that holds its whole history: a repository with an origin,
+// a commit, and nothing cut off, that is not one kibble made. Only there does a
+// ref git cannot find say anything about the document. Everywhere else the
+// marker is left out.
+func writeHistoryProbe(b *strings.Builder, step string, i int) {
+	fmt.Fprintf(b, `if [ "$(__pipecode "${__ps[@]}")" -eq 128 ]; then
+  case "$(git rev-parse --show-toplevel 2>/dev/null)" in ''|%s|%s) ;; *)
+    if git config --get remote.origin.url >/dev/null 2>&1 &&
+      git rev-parse -q --verify HEAD >/dev/null 2>&1 &&
+      [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = false ]; then
+      printf '`+markerLead+`KIBBLE-HISTORY %s:%d FULL\n'
+    fi ;;
+  esac
+fi
+`, sessionRepoDir, freshProjectDir, step, i)
 }
 
 // documentCount returns how many documents the plan's steps come from.

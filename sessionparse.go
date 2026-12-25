@@ -11,6 +11,7 @@ import (
 
 	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/docblock"
+	"github.com/dcadolph/kibble/internal/evidence"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/shell"
 	"github.com/dcadolph/kibble/internal/util"
@@ -72,6 +73,13 @@ type lineOutcome struct {
 	// toolGone marks a line after which the documented binary it ran failed
 	// its `--version` probe, though the probe passed when the session began.
 	toolGone bool
+	// fullHistory marks a line that exited 128 in a clone the document made
+	// that holds its whole history, where every earlier line of the
+	// document passed, so a ref missing there is missing from the repository.
+	fullHistory bool
+	// origin is the checkout's own GitHub repository, set only when a clone
+	// found none at its URL.
+	origin string
 	// tools holds the documented binaries the session installs.
 	tools []string
 }
@@ -106,6 +114,9 @@ var (
 	// reProbeMarker parses a KIBBLE-PROBE marker into step ID, line index, and
 	// the exit code of the `--version` probe that followed the line.
 	reProbeMarker = regexp.MustCompile(`KIBBLE-PROBE (\S+):(\d+) CODE=(-?\d+)$`)
+	// reHistoryMarker parses a KIBBLE-HISTORY marker, printed after a line that
+	// exited 128 in a clone with its whole history, into step ID and line index.
+	reHistoryMarker = regexp.MustCompile(`KIBBLE-HISTORY (\S+):(\d+) FULL$`)
 )
 
 // markerTail splits a line on a session marker, returning the output that
@@ -192,6 +203,13 @@ func classifyExample(step InstallStep, plan *kplan.Plan, out string, wrapped map
 			keep(line[:len(line)-len(m[0])])
 			if o, ok := outcomes[m[1]+":"+m[2]]; ok {
 				o.toolGone = m[3] != "0"
+				outcomes[m[1]+":"+m[2]] = o
+			}
+			chunk, cut = nil, false
+		case reHistoryMarker.MatchString(line):
+			m := reHistoryMarker.FindStringSubmatch(line)
+			if o, ok := outcomes[m[1]+":"+m[2]]; ok {
+				o.fullHistory = true
 				outcomes[m[1]+":"+m[2]] = o
 			}
 			chunk, cut = nil, false
@@ -436,6 +454,14 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				}
 				o.member = members[o.cwd]
 				o.tools = plan.Binaries
+				if o.fullHistory {
+					// An earlier line that did not pass may be what makes the ref.
+					blocker, _ := earlierNotPassed(run, es, s.Doc, "")
+					o.fullHistory = blocker == "" && !o.inherited
+				}
+				if plan.Dir != "" && hasSignature(lr.Cmd, o, evidence.MissingRepository) {
+					o.origin = originRepo(plan.Dir)
+				}
 				recordMembers(members, o)
 				lr = classifyLineResult(lr, l, o, wrapped[key], documented, lineBudget)
 			}

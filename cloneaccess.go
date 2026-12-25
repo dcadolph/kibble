@@ -4,7 +4,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/dcadolph/kibble/internal/docblock"
+	"github.com/dcadolph/kibble/internal/evidence"
+	kplan "github.com/dcadolph/kibble/internal/plan"
 )
 
 // A clone the host refuses without a sign-in. Git answers a private repository
@@ -13,19 +14,6 @@ import (
 // give the reason, or the repository has to be the one being checked.
 
 var (
-	// reAccessLimited matches the words a document uses to say a repository is
-	// open only to some readers. The list is closed on purpose.
-	reAccessLimited = regexp.MustCompile(`(?i)\b(insiders?|sponsors?|sponsorware|private|members only` +
-		`|early access|invited|invite-only|request access|if you have access|enterprise customers)\b`)
-	// reNegatedBefore matches text whose end negates the word that follows it: a
-	// negated form of "to be" at most three words back with no punctuation
-	// between, or a "non" prefix. A "not" further off, as in "this isn't public,
-	// it's private", says nothing of the word.
-	reNegatedBefore = regexp.MustCompile(`(?i)(?:(?:\b(?:is|are|am|was|were|be)\s+not|['’](?:s|re|m)\s+not` +
-		`|\b(?:is|are|was|were)n['’]t)(?:\s+[^\s,;:.–—-][^\s,;:.–—]*){0,3}\s+[^\w\s,;:.–—-]*|\bnon[- ])$`)
-	// reEmphasis matches Markdown emphasis marks, leaving an underscore inside a
-	// word alone.
-	reEmphasis = regexp.MustCompile(`\*+|\b_+|_+\b`)
 	// reSignInAsked matches git finding no way to ask for the sign-in a host
 	// wants, capturing the host.
 	reSignInAsked = regexp.MustCompile(`could not read Username for '(?:https?://)?([^'/]+)`)
@@ -34,50 +22,6 @@ var (
 	reLaterClone = regexp.MustCompile(`(?i)\bsubmodule\b`)
 )
 
-// accessLimited reports whether the text that introduces the block's line at
-// index at says access is limited. The nearest introduction that speaks of
-// access decides: the comment above the line inside the block, then the
-// paragraph or list item directly above the block, then the heading. A sponsors
-// section or badge elsewhere on the page says nothing of the clone.
-func accessLimited(block docblock.Block, at int) bool {
-	for _, text := range []string{commentAbove(block.Lines[:at]), block.Above, block.Heading} {
-		if limited, speaks := readAccess(text); speaks {
-			return limited
-		}
-	}
-	return false
-}
-
-// readAccess reports whether text says access is limited, and whether it speaks
-// of access at all. "If you are not a sponsor" speaks of it and limits nothing.
-func readAccess(text string) (limited, speaks bool) {
-	text = strings.Join(strings.Fields(reEmphasis.ReplaceAllString(text, "")), " ")
-	for _, m := range reAccessLimited.FindAllStringIndex(text, -1) {
-		speaks = true
-		if !reNegatedBefore.MatchString(text[:m[0]]) {
-			return true, true
-		}
-	}
-	return false, speaks
-}
-
-// commentAbove returns the last run of comment lines in lines, the comment
-// that introduces whatever follows them.
-func commentAbove(lines []string) string {
-	var run []string
-	for i := len(lines) - 1; i >= 0; i-- {
-		text, ok := strings.CutPrefix(strings.TrimSpace(lines[i]), "#")
-		if ok {
-			run = append([]string{text}, run...)
-			continue
-		}
-		if len(run) > 0 {
-			break
-		}
-	}
-	return strings.Join(run, " ")
-}
-
 // refusedClone settles a clone the host refused without a sign-in, and reports
 // false for any other failure. The refusal blocks the step when the document
 // says access is limited, or when the repository is the checkout's own origin,
@@ -85,6 +29,10 @@ func commentAbove(lines []string) string {
 // link to every reader the document addresses, and stands as a failure.
 func refusedClone(res Result, step InstallStep, tail []string) (Result, bool) {
 	out := strings.Join(tail, "\n")
+	if line, ok := evidence.MissingRepo(tail, httpRemote(step.Module)); ok && step.Kind == "git-clone" {
+		res.Status, res.Reason, res.Detail = missingRepository(line, step.restricted, clonesOrigin(step))
+		return res, true
+	}
 	m := reSignInAsked.FindStringSubmatch(out)
 	if step.Kind != "git-clone" || m == nil || reLaterClone.MatchString(out) ||
 		strings.Count(out, "Cloning into ") > 1 {
@@ -109,6 +57,42 @@ func refusedClone(res Result, step InstallStep, tail []string) (Result, bool) {
 			"and the docs do not say access is needed"
 	}
 	return res, true
+}
+
+// missingRepository settles a clone of a repository the host says does not
+// exist. A host answers a private repository in the same words, so the reasons
+// that excuse a refused sign-in excuse this too: the document says access is
+// limited, or the repository is the one being checked.
+func missingRepository(line string, restricted, own bool) (Status, Reason, string) {
+	switch {
+	case restricted:
+		return StatusBlocked, ReasonNeedsCredentials,
+			"the docs say this repository has restricted access, and the host says it does not exist, " +
+				"as it does to anyone without access: " + line
+	case own:
+		return StatusBlocked, ReasonNeedsCredentials,
+			"this is the repository being checked, and the host says it does not exist, " +
+				"so it is likely private: " + line
+	}
+	return StatusFail, "", evidence.MissingRepository.Meaning() + ": " + line
+}
+
+// missingRepositoryLine settles a documented line whose clone the host says
+// does not exist, by the same rule as an install's.
+func missingRepositoryLine(lr lineResult, l kplan.PlanLine, o lineOutcome) lineResult {
+	sig, line, _ := findSignature(lr.Cmd, o)
+	urls, _ := evidence.Literals(lr.Cmd)
+	own := false
+	for _, u := range urls {
+		if _, named := evidence.MissingRepo([]string{line}, u); named && o.origin != "" {
+			own = own || strings.EqualFold(githubRepo(u), o.origin)
+		}
+	}
+	lr.Status, lr.Reason, lr.Detail = missingRepository(line, l.Restricted, own)
+	if lr.Status == StatusFail {
+		lr.sig, lr.sigLine = sig, line
+	}
+	return lr
 }
 
 // clonesOrigin reports whether a clone step names the checkout's own GitHub

@@ -11,6 +11,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dcadolph/kibble/internal/docblock"
+	"github.com/dcadolph/kibble/internal/shell"
 )
 
 // Signature names one kind of output that shows a document is wrong.
@@ -60,6 +63,12 @@ const (
 	// UninstallableModule means the Go module a documented go install names
 	// holds files the module zip refuses, so no reader can install it.
 	UninstallableModule Signature = "uninstallable-module"
+	// MissingRef means git has no branch, tag, or commit by the name the line
+	// writes.
+	MissingRef Signature = "missing-ref"
+	// MissingRepository means the host has no repository at a URL the line
+	// writes.
+	MissingRepository Signature = "missing-repository"
 	// Crash means a program died with a traceback, a panic, or a fatal signal.
 	Crash Signature = "crash"
 )
@@ -85,7 +94,9 @@ var meanings = map[Signature]string{
 	ExpressionSyntax:        "sed rejected the expression the docs write",
 	UninstallableModule: "no one can install the module the docs name: files in it have names " +
 		"the Go module zip refuses, so the fix is renaming those files and tagging a release",
-	Crash: "the program crashed",
+	MissingRef:        "the docs name a branch or ref the repository does not have",
+	MissingRepository: "the docs clone a repository the host says does not exist",
+	Crash:             "the program crashed",
 }
 
 // Meaning returns the signature's reading in plain words, or empty for a
@@ -124,6 +135,9 @@ type Context struct {
 	// Code is the exit code, which reads 128 plus the signal for a program a
 	// signal killed.
 	Code int
+	// FullHistory reports that the line ran in a clone holding its whole
+	// history, so a ref git cannot find there is one the repository lacks.
+	FullHistory bool
 }
 
 // finder reports the line of output that convicts under one signature, if any.
@@ -153,6 +167,8 @@ var catalog = []struct {
 	{WrongArchiveFormat, wrongArchive},
 	{DocumentedInputRejected, inputRejected},
 	{BuildError, buildError},
+	{MissingRef, missingRef},
+	{MissingRepository, missingRepository},
 	{Crash, crash},
 }
 
@@ -177,13 +193,16 @@ var (
 	reMissingModule = regexp.MustCompile(`(ModuleNotFoundError|ImportError): No module named ` +
 		`|Cannot find (module|package) '`)
 	// reUnknownFlag matches the ways argument parsers reject a flag: Go's flag
-	// package, cobra, clap, argparse, click, getopt_long, miller, and yargs.
-	// Click 8 writes "No such option" with a capital, which counts only when an
-	// option follows it.
+	// package, cobra, clap, argparse, click, getopt_long, miller, yargs, and
+	// git. Click 8 writes "No such option" with a capital, which counts only when
+	// an option follows it. Git names an option in four ways, one of them as a
+	// revision it could not read.
 	reUnknownFlag = regexp.MustCompile(`flag provided but not defined|unknown (shorthand )?flag` +
 		`|unexpected argument|unrecognized (option|arguments)|no such option` +
 		`|No such option:?\s+['"]?-` +
-		`|option "?-[\w-]+"? not recognized|^Unknown arguments?: `)
+		`|option "?-[\w-]+"? not recognized|^Unknown arguments?: ` +
+		"|unrecognized argument: -|unknown (?:option|switch) [`'\"][\\w-]" +
+		`|bad revision '-`)
 	// reUnknownCommand matches a tool rejecting a subcommand.
 	reUnknownCommand = regexp.MustCompile(`(?i)no such command|unknown command` +
 		`|is not a [\w.-]+ command|subcommand "[^"]+" does not exist`)
@@ -370,6 +389,96 @@ func uninstallableModule(lines []string, cmd string, _ Context) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+var (
+	// reMissingBranch matches git clone finding no branch or tag by the name
+	// it was given, capturing the name.
+	reMissingBranch = regexp.MustCompile(`Remote branch (\S+) not found in upstream` +
+		`|[Cc]ould not find remote branch '?([^\s']+)'? to clone`)
+	// reAbsentRef matches git finding no ref by a name, capturing the name. Git
+	// says "ambiguous argument" of a path as well, so there only a version
+	// number is read as a ref.
+	reAbsentRef = regexp.MustCompile(
+		`^fatal: (?:invalid upstream|bad revision|[Nn]ot a valid object name:?|invalid reference:` +
+			`|Failed to resolve|could not resolve) '?([^\s']+)'?` +
+			`|^fatal: ambiguous argument '(v?\d+(?:\.\d+)*)': unknown revision`)
+	// reStandInRef matches a ref name documents write for the reader's own: a
+	// word for the thing itself, a branch named for unfinished work, a version
+	// spelled in letters, or a short hash, which no one can tell from a made-up
+	// one.
+	reStandInRef = regexp.MustCompile(`(?i)^(?:branch|tag|ref|revision|commit|sha|hash|version|feature|foo|bar|baz)$` +
+		`|^(?:branch|tag|ref|version|feature)[-_]?name$|^(?:some|new|other)[-_]|something` +
+		`|^(?:feature|feat|fix|bugfix)[-/]|^v?x\.y|^[0-9a-f]{3,40}$`)
+	// reUpperRef matches a name in capitals, such as TAG, which stands for a
+	// value.
+	reUpperRef = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
+	// reMissingRepo matches git reporting that a host has no repository at a
+	// URL, capturing the URL.
+	reMissingRepo = regexp.MustCompile(`^fatal: repository '(https?://[^']+)' not found`)
+)
+
+// missingRef convicts when git has no ref by a name the line writes. A clone
+// asks the host itself, so its answer stands on its own. Anywhere else the ref
+// is missing only from the repository the line ran in, which proves something
+// only when that is a clone with its whole history.
+func missingRef(lines []string, cmd string, doc Context) (string, bool) {
+	for _, l := range lines {
+		if m := reMissingBranch.FindStringSubmatch(l); m != nil && writesRef(cmd, m[1]+m[2]) {
+			return l, true
+		}
+		if m := reAbsentRef.FindStringSubmatch(l); doc.FullHistory && m != nil && writesRef(cmd, m[1]+m[2]) {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+// writesRef reports whether a command writes ref out as a word, or as the
+// value attached to an option, and the name is not one the reader replaces. A
+// ref inside a longer word, such as the end of a pip URL, is not read.
+func writesRef(cmd, ref string) bool {
+	if docblock.HasPlaceholder(ref) || docblock.IsPlaceholderWord(ref) || docblock.IsReaderNamed(ref) ||
+		reStandInRef.MatchString(ref) || reUpperRef.MatchString(ref) {
+		return false
+	}
+	return slices.ContainsFunc(shell.ArgWordsOrFields(cmd), func(w string) bool {
+		if strings.HasPrefix(w, "--") {
+			_, w, _ = strings.Cut(w, "=")
+		}
+		return w == ref || w == "-b"+ref
+	})
+}
+
+// missingRepository convicts when the host says it has no repository at a URL
+// the line writes, so a submodule or a clone a script makes out of sight does
+// not count.
+func missingRepository(lines []string, _ string, doc Context) (string, bool) {
+	for _, u := range doc.URLs {
+		if docblock.HasPlaceholder(u) {
+			continue
+		}
+		if l, ok := MissingRepo(lines, u); ok {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+// MissingRepo returns the line in which git says the host has no repository at
+// url. Git adds a slash to the address it was given.
+func MissingRepo(lines []string, url string) (string, bool) {
+	for _, l := range lines {
+		if m := reMissingRepo.FindStringSubmatch(l); m != nil && repoURL(m[1]) == repoURL(url) {
+			return strings.TrimSpace(l), true
+		}
+	}
+	return "", false
+}
+
+// repoURL returns a repository address without a closing slash or .git.
+func repoURL(url string) string {
+	return strings.TrimSuffix(strings.TrimRight(url, "/"), ".git")
 }
 
 // reNotFound matches curl and wget reporting a 404 or 410.

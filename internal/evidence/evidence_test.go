@@ -352,6 +352,55 @@ func TestFind(t *testing.T) {
 	}, { // Test 73: a menu choice that starts with no dash is not a flag.
 		Output: "No such option: 7\n",
 		Cmd:    "tool menu 7",
+	}, { // Test 74: git log names the flag it does not have.
+		Output: "fatal: unrecognized argument: --bogus\n", Cmd: "git log --bogus", Doc: Context{Code: 128},
+		WantSig: UnknownFlag, WantLine: "fatal: unrecognized argument: --bogus", WantOK: true,
+	}, { // Test 75: git status writes the name between a backtick and a quote.
+		Output: "error: unknown option `bogus'\nusage: git status [<options>]\n", Cmd: "git status --bogus",
+		WantSig: UnknownFlag, WantLine: "error: unknown option `bogus'", WantOK: true,
+	}, { // Test 76: a one-letter flag is a switch to git.
+		Output: "error: unknown switch `Z'\n", Cmd: "git status -Z",
+		WantSig: UnknownFlag, WantLine: "error: unknown switch `Z'", WantOK: true,
+	}, { // Test 77: a sentence about options names none.
+		Output: "error: unknown option in the settings page\n", Cmd: "tool sync",
+	}, { // Test 78: an argument that starts with no dash is not a flag.
+		Output: "unrecognized argument: seven\n", Cmd: "tool seven",
+	}, { // Test 79: a clone of a branch the line writes and the host lacks.
+		Output: "fatal: Remote branch v9 not found in upstream origin\n", Cmd: "tool clone -b v9 https://example.com/x",
+		WantSig: MissingRef, WantLine: "fatal: Remote branch v9 not found in upstream origin", WantOK: true,
+	}, { // Test 80: the same in the warning's words, with the branch attached.
+		Output: "warning: Could not find remote branch v9 to clone.\n", Cmd: "tool clone --branch=v9 https://example.com/x",
+		WantSig: MissingRef, WantLine: "warning: Could not find remote branch v9 to clone.", WantOK: true,
+	}, { // Test 81: a branch out of a variable is not one the line writes.
+		Output: "fatal: Remote branch v9 not found in upstream origin\n", Cmd: "tool clone -b $TAG https://example.com/x",
+	}, { // Test 82: a stand-in branch is the reader's to replace.
+		Output: "fatal: Remote branch my-branch not found in upstream origin\n",
+		Cmd:    "tool clone -b my-branch https://example.com/x",
+	}, { // Test 83: a branch at the end of a pip URL keeps its own rule.
+		Output: "warning: Could not find remote branch v9 to clone.\n", Cmd: "pipx install git+https://example.com/x@v9",
+	}, { // Test 84: a host without the repository the line clones, with git's slash.
+		Output:  "remote: Not found.\nfatal: repository 'https://example.com/a/x.git/' not found\n",
+		Cmd:     "tool clone https://example.com/a/x.git",
+		Doc:     Context{URLs: []string{"https://example.com/a/x.git"}},
+		WantSig: MissingRepository, WantLine: "fatal: repository 'https://example.com/a/x.git/' not found", WantOK: true,
+	}, { // Test 85: a repository the line never names is out of the document's sight.
+		Output: "fatal: repository 'https://example.com/a/part/' not found\n",
+		Cmd:    "tool clone https://example.com/a/x",
+		Doc:    Context{URLs: []string{"https://example.com/a/x"}},
+	}, { // Test 86: a ref missing from a clone with its whole history.
+		Output: "fatal: invalid upstream 'v9'\n", Cmd: "tool git rebase v9", Doc: Context{FullHistory: true},
+		WantSig: MissingRef, WantLine: "fatal: invalid upstream 'v9'", WantOK: true,
+	}, { // Test 87: the same words anywhere else prove nothing.
+		Output: "fatal: invalid upstream 'v9'\n", Cmd: "tool git rebase v9",
+	}, { // Test 88: a tag git could not tell from a path.
+		Output: "fatal: ambiguous argument 'v1.2.0': unknown revision or path not in the working tree.\n",
+		Cmd:    "tool git diff v1.2.0", Doc: Context{FullHistory: true}, WantSig: MissingRef,
+		WantLine: "fatal: ambiguous argument 'v1.2.0': unknown revision or path not in the working tree.", WantOK: true,
+	}, { // Test 89: a name that may be a path is not read as a ref.
+		Output: "fatal: ambiguous argument 'notes': unknown revision or path not in the working tree.\n",
+		Cmd:    "tool git diff notes", Doc: Context{FullHistory: true},
+	}, { // Test 90: a short hash cannot be told from a made-up one.
+		Output: "fatal: bad revision 'abc123'\n", Cmd: "tool git cherry-pick abc123", Doc: Context{FullHistory: true},
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {

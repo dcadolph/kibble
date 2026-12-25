@@ -329,7 +329,9 @@ that does not resolve, a download that is not the archive format the line unpack
 as, a parse error naming a file the line passes, code that does not compile, a tool
 version outside the range the project pins, a setting the tool rejects, a sed
 expression the line writes that sed rejects, a Go module the line installs that no one
-can install because its files have names the module zip refuses, and a crash. The zip
+can install because its files have names the module zip refuses, a branch the line
+writes that the host lacks, a repository URL the line writes that the host says does
+not exist, and a crash. The zip
 case says in its detail that the cause is files in the module, so the fix is
 a rename and a new tag, as miller's three test inputs with `'`, `;`, and a backtick in
 their names showed. The same install through the default proxy resolves to miller's old
@@ -347,7 +349,11 @@ code no document calls expected, such as a death by signal or a 126 that printed
 something. A 126 that printed nothing is `BLOCKED` with the reason `no-output-nonzero`:
 a shell that cannot run a command says so, so the program chose that code and gave no
 reason. It still fails when the line hides its own errors, as with `2>/dev/null`, since
-the shell's reason may be what was hidden. A fault signal
+the shell's reason may be what was hidden. An example line that exits 128 with a line
+starting `fatal: ` is git speaking, and is read like any exit from 1 to 125: git uses
+that code for every error it reports, and a tool that wraps git passes it on. A ref git
+cannot find convicts only in a clone the document made that holds its whole history,
+since kibble's own repository has no refs to find. A fault signal
 (SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE) reads as a crash. A scoreboard of hand-judged
 verdicts gates every change to the catalog: a change ships only if it loses no real
 failure.

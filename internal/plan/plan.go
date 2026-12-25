@@ -182,6 +182,10 @@ type PlanLine struct {
 	// create. The session reports whether it exists just before the line
 	// runs, so a missing file is judged at run time rather than guessed.
 	Need string `json:"need,omitempty"`
+	// Restricted marks a line that writes a URL where the document introduces
+	// it as open only to some readers, so a host that hides a repository from
+	// the session is not proof the document is wrong.
+	Restricted bool `json:"restricted,omitempty"`
 	// Unplanned is the location of a code block earlier in the document that
 	// the plan leaves out, set only alongside Need. That block never runs,
 	// so it may be what creates the needed file, and a missing file after it
@@ -608,6 +612,8 @@ func (pl *planner) addBlock(block docblock.Block) {
 			continue
 		}
 		line := PlanLine{Cmd: ln, Line: lineIn(ln)}
+		line.Restricted = strings.Contains(flat, "://") &&
+			docblock.AccessLimited(block, max(0, line.Line-block.Line))
 		if reNonzeroNote.MatchString(docblock.TrailingComment(flat)) {
 			line.NonzeroOK = true
 		} else if nonzero {
