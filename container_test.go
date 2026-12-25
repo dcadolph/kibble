@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -75,6 +76,33 @@ func TestNotStartedIsKibbles(t *testing.T) {
 		}
 		if res.example != nil {
 			t.Errorf("%s: lines were given verdicts", step.Kind)
+		}
+	}
+}
+
+// TestDockerTreeFollowsScript checks that what follows the script reaches it
+// whole, in an image with GNU tools and in one with busybox.
+func TestDockerTreeFollowsScript(t *testing.T) {
+	if os.Getenv("KIBBLE_INTEGRATION") == "" {
+		t.Skip("set KIBBLE_INTEGRATION=1 to run container tests")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if err := sandbox.Available(ctx); err != nil {
+		t.Skipf("docker is not reachable: %v", err)
+	}
+	tree := strings.Repeat("a\x00é", 5000)
+	for _, image := range []string{"debian:stable-slim", "bash:5"} {
+		out, err := containerRun{
+			kind: "test", image: image, script: "# café\nwc -c\n",
+			tree: func(w io.Writer) error { _, err := io.WriteString(w, tree); return err },
+		}.run(ctx)
+		if err != nil {
+			t.Errorf("%s: %v: %s", image, err, out)
+			continue
+		}
+		if got, want := strings.TrimSpace(string(out)), fmt.Sprint(len(tree)); !strings.HasSuffix(got, want) {
+			t.Errorf("%s: the script read %q, want %s bytes", image, got, want)
 		}
 	}
 }

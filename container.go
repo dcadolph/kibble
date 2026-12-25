@@ -70,11 +70,14 @@ func (c containerRun) run(ctx context.Context) ([]byte, error) {
 
 // scriptLoader returns the command that reads a script of size bytes off the
 // front of standard input and runs it, leaving the rest of the input to the
-// script. A script that arrives short is not run. The file is named bash
+// script. A script that arrives short is not run. Bash reads it rather than
+// head, because busybox's head reads ahead and swallows the front of the tree,
+// and in the C locale, where a character is a byte. The file is named bash
 // because bash starts its error messages with the script's name, and the
 // verdict rules read those messages.
 func scriptLoader(size int) string {
-	return fmt.Sprintf(`mkdir -p %[1]s && cd %[1]s && head -c %[2]d > bash && `+
+	return fmt.Sprintf(`mkdir -p %[1]s && cd %[1]s && `+
+		`(LC_ALL=C; IFS= read -r -d '' -N %[2]d s; printf '%%s' "$s" > bash) && `+
 		`[ "$(wc -c < bash)" -eq %[2]d ] && printf '\n%[3]s\n' && exec bash bash`,
 		scriptDir, size, startMarker)
 }
