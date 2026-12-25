@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 )
 
@@ -385,7 +386,7 @@ func statedPython(dir string) pythonRange {
 		file string
 		re   *regexp.Regexp
 	}{{"pyproject.toml", rePyprojectPython}, {"setup.cfg", reSetupCfgPython}} {
-		b, err := os.ReadFile(filepath.Join(dir, src.file))
+		b, err := checkout.ReadFile(dir, src.file)
 		if err != nil {
 			continue
 		}

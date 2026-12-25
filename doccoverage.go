@@ -3,11 +3,12 @@ package main
 import (
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/dcadolph/kibble/internal/checkout"
 )
 
 var (
@@ -85,7 +86,7 @@ func readDocSet(dir, readme string, gate *docGate) docSet {
 	if dir == "" {
 		return set
 	}
-	if body, err := os.ReadFile(filepath.Join(dir, readme)); err == nil {
+	if body, err := checkout.ReadFile(dir, readme); err == nil {
 		set.Readme = string(body)
 	}
 	var b strings.Builder
@@ -115,10 +116,11 @@ func readDocSet(dir, readme string, gate *docGate) docSet {
 		if skippedDoc(base) || isHistoryDoc(base) {
 			return nil
 		}
-		if rel, err := filepath.Rel(dir, path); err != nil || gate.closed(rel) {
+		rel, err := filepath.Rel(dir, path)
+		if err != nil || gate.closed(rel) {
 			return nil
 		}
-		body, err := os.ReadFile(path)
+		body, err := checkout.ReadFile(dir, rel)
 		if err != nil {
 			return nil
 		}

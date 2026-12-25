@@ -3,10 +3,11 @@ package plan
 import (
 	"bytes"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/dcadolph/kibble/internal/checkout"
 )
 
 // Whether an all-caps word is a real name is a question the project's own
@@ -88,7 +89,11 @@ func sourceNames(dir string, prefixes []string) map[string]bool {
 		if count++; count > maxSourceFiles {
 			return filepath.SkipAll
 		}
-		body, rerr := os.ReadFile(path)
+		rel, rerr := filepath.Rel(dir, path)
+		if rerr != nil {
+			return nil
+		}
+		body, rerr := checkout.ReadFile(dir, rel)
 		if rerr != nil || !isSource(d.Name(), body) {
 			return nil
 		}

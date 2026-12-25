@@ -257,14 +257,27 @@ func collect(paths []string, examples, sendIgnored bool) ([]InstallStep, []*kpla
 		var cfg *config.ExamplesConfig
 		var cfgErr error
 		if examples {
-			cfg, cfgErr = config.LoadExamplesConfig(p)
+			cfg, cfgErr = loadConfig(p)
 		}
 		opts := checkout.Options{SendIgnored: sendIgnored, Skip: tarSkipDirs}
 		var asked []string
 		if cfg != nil {
+			for _, names := range [][]string{cfg.Include, cfg.Docs, cfg.SkipDocs} {
+				for i, name := range names {
+					names[i] = checkout.Spell(p, name)
+				}
+			}
 			opts.Include, asked = cfg.Include, cfg.Docs
 		}
 		co := checkout.List(p, opts)
+		if co.Err != nil {
+			problems = append(problems, Result{
+				Step:   InstallStep{Repo: repo, Kind: "readme", dir: p},
+				Status: StatusError,
+				Detail: fmt.Sprintf("%v, so nothing says which are ignored and no document was read", co.Err),
+			})
+			continue
+		}
 		gate := newDocGate(co, asked, sendIgnored)
 		gates[p] = gate
 		md, name, err := readREADME(p, gate)
@@ -713,6 +726,18 @@ var readmeNames = []string{"README.md", "readme.md", "README.MD"}
 // repository whose instructions kibble was otherwise able to read.
 var readmeFallbackDirs = []string{"docs", "doc"}
 
+// loadConfig reads a repository's .kibble.yml. A link to a file kept out of the
+// session is not followed, since a malformed file is quoted in the report.
+func loadConfig(dir string) (*config.ExamplesConfig, error) {
+	target, err := checkout.Resolve(dir, config.FileName)
+	if err == nil && target != config.FileName {
+		if why := checkout.List(dir, checkout.Options{Skip: tarSkipDirs}).Why(target); why != "" {
+			return nil, fmt.Errorf("it is a link to %s, which %s", fileNames([]string{target}), why)
+		}
+	}
+	return config.LoadExamplesConfig(dir)
+}
+
 // readREADME returns a repo directory's README contents and the file name it
 // came from, so an annotation can point at the file the repository has. The
 // directory is listed rather than opened by name, because a case-insensitive
@@ -721,7 +746,7 @@ var readmeFallbackDirs = []string{"docs", "doc"}
 // gate closes is passed by.
 func readREADME(dir string, gate *docGate) (string, string, error) {
 	if name, ok := findReadmeName(dir, "", ".md", gate); ok {
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		b, err := checkout.ReadFile(dir, name)
 		if err != nil {
 			return "", "", err
 		}
@@ -736,7 +761,7 @@ func readREADME(dir string, gate *docGate) (string, string, error) {
 			continue
 		}
 		rel := filepath.Join(sub, name)
-		b, err := os.ReadFile(filepath.Join(dir, rel))
+		b, err := checkout.ReadFile(dir, rel)
 		if err != nil {
 			return "", "", err
 		}
@@ -764,7 +789,7 @@ func readREADME(dir string, gate *docGate) (string, string, error) {
 // gate does not close.
 func findReadmeName(dir, sub, ext string, gate *docGate) (string, bool) {
 	want := "readme" + ext
-	entries, err := os.ReadDir(filepath.Join(dir, sub))
+	entries, err := checkout.ReadDir(dir, sub)
 	if err != nil {
 		return "", false
 	}

@@ -466,7 +466,7 @@ func treeTarTo(w io.Writer, dir string, spec treeSpec) (bool, error) {
 			truncated = true
 			return filepath.SkipAll
 		}
-		f, err := os.Open(path)
+		f, err := os.OpenInRoot(dir, rel)
 		if err != nil {
 			return nil
 		}

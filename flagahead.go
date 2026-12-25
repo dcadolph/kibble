@@ -3,11 +3,12 @@ package main
 import (
 	"bufio"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dcadolph/kibble/internal/checkout"
 )
 
 // ecosystemSources are the file types a binary of each ecosystem defines its
@@ -118,7 +119,11 @@ func sourceDefines(dir, kind string, defines map[string]func(string) bool) map[s
 		if info, ierr := d.Info(); ierr != nil || info.Size() > sourceMaxBytes {
 			return nil
 		}
-		f, oerr := os.Open(p)
+		rel, rerr := filepath.Rel(dir, p)
+		if rerr != nil {
+			return nil
+		}
+		f, oerr := checkout.Open(dir, rel)
 		if oerr != nil {
 			return nil
 		}

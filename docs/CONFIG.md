@@ -66,7 +66,8 @@ build is sent only the commit, so `include` adds nothing to it. Prefer a `fixtur
 when the contents can be written down, because it works in CI too.
 
 Documents git ignores are not read, since the reader's clone lacks them. A `docs` entry that
-names one needs `-send-ignored` too. A document that is only untracked is read.
+names one needs `-send-ignored` too, and has to name the file and not a link to it. A document
+that is only untracked is read. One that leads outside the repository never is.
 
 ## Let a model write it
 

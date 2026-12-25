@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/config"
 	"github.com/dcadolph/kibble/internal/docblock"
 )
@@ -203,7 +204,7 @@ func replayDocs(dir, readme string, cfg *config.ExamplesConfig, gate *docGate) [
 		if !inDocs && !replayNames[base] {
 			return nil
 		}
-		if !hasShellBlock(filepath.Join(dir, rel)) {
+		if !hasShellBlock(dir, rel) {
 			return nil
 		}
 		if underAny(filepath.ToSlash(rel), langDirs) {
@@ -389,10 +390,11 @@ func applyDocRules(docs []string, readme string, cfg *config.ExamplesConfig, gat
 	return out
 }
 
-// hasShellBlock reports whether a document contains a fenced shell block.
+// hasShellBlock reports whether the document rel of dir contains a fenced shell
+// block.
 // A document with nothing to run costs a container and proves nothing.
-func hasShellBlock(path string) bool {
-	body, err := readDoc(filepath.Dir(path), filepath.Base(path))
+func hasShellBlock(dir, rel string) bool {
+	body, err := readDoc(dir, rel)
 	if err != nil {
 		return false
 	}
@@ -449,7 +451,7 @@ func replayable(name string) bool {
 // reStructuredText document converted so its code blocks read by the same
 // rules as Markdown fences.
 func readDoc(dir, rel string) (string, error) {
-	body, err := os.ReadFile(filepath.Join(dir, rel))
+	body, err := checkout.ReadFile(dir, rel)
 	if err != nil {
 		return "", err
 	}
@@ -465,7 +467,7 @@ func readDocCode(dir, rel string) (string, error) {
 	if !docblock.IsRST(rel) {
 		return readDoc(dir, rel)
 	}
-	body, err := os.ReadFile(filepath.Join(dir, rel))
+	body, err := checkout.ReadFile(dir, rel)
 	if err != nil {
 		return "", err
 	}
