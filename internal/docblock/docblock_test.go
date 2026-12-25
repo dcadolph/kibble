@@ -452,3 +452,32 @@ func TestTranscriptBlock(t *testing.T) {
 		})
 	}
 }
+
+func TestLineIndex(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		In       string
+		Offset   int
+		WantLine int
+	}{{ // Test 0: the start of a page.
+		In: "a\nb\n", Offset: 0, WantLine: 1,
+	}, { // Test 1: a newline belongs to the line it ends.
+		In: "a\nb\n", Offset: 1, WantLine: 1,
+	}, { // Test 2: the byte after a newline starts the next line.
+		In: "a\nb\n", Offset: 2, WantLine: 2,
+	}, { // Test 3: an offset past the end is on the last line.
+		In: "a\nb\n", Offset: 9, WantLine: 3,
+	}, { // Test 4: a page with no newline has one line.
+		In: "abc", Offset: 2, WantLine: 1,
+	}, { // Test 5: an empty page.
+		In: "", Offset: 0, WantLine: 1,
+	}}
+	for testNum, test := range tests {
+		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
+			t.Parallel()
+			if got := newLineIndex([]byte(test.In)).at(test.Offset); got != test.WantLine {
+				t.Errorf("line = %d, want %d", got, test.WantLine)
+			}
+		})
+	}
+}
