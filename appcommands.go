@@ -190,8 +190,8 @@ func appNotLoaded(run *exampleRun, plan *kplan.Plan, step, line int) string {
 // tool from, when the session ran a build of the checkout and that repository
 // is another one. infracost's README installs infracost/cli, whose setup and
 // scan commands the infracost/infracost checkout does not have. The other
-// repository must belong to the checkout's owner or be named for the tool,
-// since a helper from anywhere else says nothing of it.
+// repository must be one that provides the tool itself, since a helper from
+// anywhere else says nothing of it.
 func installedElsewhere(plan *kplan.Plan, doc, bin string) string {
 	built := false
 	for _, in := range plan.Installs {
@@ -211,7 +211,6 @@ func installedElsewhere(plan *kplan.Plan, doc, bin string) string {
 	if err != nil {
 		return ""
 	}
-	owner, _, _ := strings.Cut(origin, "/")
 	other := ""
 	for _, s := range ExtractorWith(repoNames{}).Extract(plan.Repo, markdown) {
 		for _, m := range reGitHubAddress.FindAllStringSubmatch(s.Raw, -1) {
@@ -221,7 +220,7 @@ func installedElsewhere(plan *kplan.Plan, doc, bin string) string {
 			case strings.EqualFold(repo, origin):
 				// The page also installs this checkout's own repository.
 				return ""
-			case strings.EqualFold(name, bin), s.Kind != "git-clone" && strings.EqualFold(m[1], owner):
+			case s.Binary == bin, providesTool(m[1], name, bin):
 				if other == "" {
 					other = repo
 				}
@@ -229,4 +228,16 @@ func installedElsewhere(plan *kplan.Plan, doc, bin string) string {
 		}
 	}
 	return other
+}
+
+// providesTool reports whether a repository's own name says it holds bin: it is
+// named for the tool, or it is the command line of an owner named for the tool,
+// as infracost/cli is. A checkout's owner alone proves nothing, since acme-lsp
+// is not acme.
+func providesTool(owner, name, bin string) bool {
+	if strings.EqualFold(name, bin) {
+		return true
+	}
+	return strings.EqualFold(owner, bin) && (strings.EqualFold(name, "cli") ||
+		strings.EqualFold(name, bin+"-cli") || strings.EqualFold(name, bin+"cli"))
 }

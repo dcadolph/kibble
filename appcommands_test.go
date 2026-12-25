@@ -167,6 +167,13 @@ func TestExcusedCommand(t *testing.T) {
 	}, { // Test 21: cloning another repository of the owner installs nothing.
 		Page: shell("git clone https://github.com/infracost/examples") + shell("infracost setup"),
 		Cmd:  "infracost setup", Output: setup, Origin: origin, Built: true,
+	}, { // Test 22: a helper of the same owner does not provide the tool.
+		Page: infracost("infracost/infracost-lsp"), Cmd: "infracost setup", Output: setup, Origin: origin,
+		Built: true,
+	}, { // Test 23: an owner named for the tool keeps its command line under the tool's name too.
+		Page: infracost("infracost/infracost-cli"), Cmd: "infracost setup", Output: setup, Origin: origin,
+		Built: true, WantReason: ReasonNoInstallRoute,
+		WantDetail: strings.Replace(elsewhere, "infracost/cli", "infracost/infracost-cli", 1),
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
