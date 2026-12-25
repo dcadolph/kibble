@@ -324,8 +324,7 @@ func lsFiles(dir string, args ...string) ([]string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
-		return nil, fmt.Errorf("ls-files failed: %w: %s", err, first)
+		return nil, fmt.Errorf("ls-files failed: %w: %s", err, gitReason(stderr.String()))
 	}
 	var out []string
 	for _, name := range strings.Split(stdout.String(), "\x00") {
@@ -341,7 +340,8 @@ func lsFiles(dir string, args ...string) ([]string, error) {
 // wrong files.
 var repoEnv = map[string]bool{
 	"GIT_DIR": true, "GIT_WORK_TREE": true, "GIT_INDEX_FILE": true, "GIT_COMMON_DIR": true,
-	"GIT_OBJECT_DIRECTORY": true, "GIT_NAMESPACE": true, "GIT_PREFIX": true,
+	"GIT_OBJECT_DIRECTORY": true, "GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+	"GIT_NAMESPACE": true, "GIT_PREFIX": true,
 }
 
 // withoutRepoEnv returns env without the settings in repoEnv.

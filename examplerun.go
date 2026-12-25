@@ -142,6 +142,21 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 	if emulated(plan) {
 		flags = append(flags, "--platform", emulatedPlatform)
 	}
+	dir := step.dir
+	if sourceBuilt(plan) {
+		tree, blocked, err := sourceTree(ctx, step.dir)
+		if err != nil {
+			blocked = err.Error()
+		}
+		if blocked != "" {
+			return Result{
+				Step: step, Status: StatusError, Duration: time.Since(start),
+				Detail: blocked + ", so the examples have no verdict",
+			}
+		}
+		defer func() { _ = os.RemoveAll(tree) }()
+		dir = tree
+	}
 	// Decided before the container starts, by a stat-only walk, so a repository
 	// that cannot be streamed whole never gets a partial one.
 	spec := sessionSpec(plan, step.dir)
@@ -151,7 +166,7 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 			Detail: fmt.Sprintf("%v, so nothing was sent and the examples have no verdict", spec.files.Err),
 		}
 	}
-	if !treeFits(step.dir, spec) {
+	if !treeFits(dir, spec) {
 		return Result{
 			Step: step, Status: StatusError, Duration: time.Since(start),
 			Detail: fmt.Sprintf("working tree exceeds the %d MB kibble will stream, so the examples have no verdict",
@@ -161,7 +176,7 @@ func (d *DockerRunner) runExample(ctx context.Context, step InstallStep) Result 
 	out, err := containerRun{
 		kind: step.Kind, image: image, flags: append(flags, "-e", "GOTOOLCHAIN=auto"), script: script,
 		tree: func(w io.Writer) error {
-			_, err := treeTarTo(w, step.dir, spec)
+			_, err := treeTarTo(w, dir, spec)
 			return err
 		},
 	}.run(ctx)
@@ -357,9 +372,9 @@ func (s treeSpec) of(files *checkout.Listing) treeSpec {
 	return s
 }
 
-// gitTree is what a source build receives: the objects and refs of the
-// checkout's git directory, from which the container restores the committed
-// tree. Nothing else in that directory is sent. Its config is where a CI
+// gitTree is what a source build receives: the objects and refs of the copy
+// sourceTree makes of HEAD's history, from which the container restores the
+// committed tree. Nothing else in that directory is sent. Its config is where a CI
 // checkout keeps the token it fetched with and where a remote URL can hold a
 // password, and its hooks are programs from the host, so neither may reach a
 // container that runs documented commands with the network open.

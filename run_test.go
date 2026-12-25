@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/dcadolph/kibble/internal/checkout"
 	"github.com/dcadolph/kibble/internal/config"
 	kplan "github.com/dcadolph/kibble/internal/plan"
 	"github.com/dcadolph/kibble/internal/sandbox"
@@ -1314,32 +1316,40 @@ func TestClassifySourceBuildLoader(t *testing.T) {
 	}
 }
 
-// TestSourceBlocked checks that a source build needs a git directory to send.
-func TestSourceBlocked(t *testing.T) {
+// TestSourceTree checks what a source build is sent: a copy of the checkout's
+// history, a reason when there is no repository, and an error, with nothing
+// sent, when git will not copy it.
+func TestSourceTree(t *testing.T) {
 	t.Parallel()
-	withDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(withDir, ".git", "refs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	withFile := t.TempDir()
-	if err := os.WriteFile(filepath.Join(withFile, ".git"), []byte("gitdir: /elsewhere\n"), 0o600); err != nil {
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init", "--allow-empty")
+	broken := t.TempDir()
+	if err := os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: /nowhere\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		Dir      string
-		WantNone bool
-	}{{ // Test 0: a git directory can be sent.
-		Dir: withDir, WantNone: true,
-	}, { // Test 1: a worktree pointer cannot.
-		Dir: withFile,
-	}, { // Test 2: no git at all cannot.
-		Dir: t.TempDir(),
+		Dir         string
+		WantTree    bool
+		WantBlocked bool
+		Want        error
+	}{{ // Test 0: a repository is copied.
+		Dir: repo, WantTree: true,
+	}, { // Test 1: no repository is a reason and not an error.
+		Dir: t.TempDir(), WantBlocked: true,
+	}, { // Test 2: a repository git cannot read is an error.
+		Dir: broken, Want: checkout.ErrClone,
 	}}
 	for testNum, test := range tests {
 		t.Run(fmt.Sprintf("test %d", testNum), func(t *testing.T) {
 			t.Parallel()
-			if got := sourceBlocked(test.Dir); (got == "") != test.WantNone {
-				t.Errorf("sourceBlocked = %q, want none %v", got, test.WantNone)
+			tree, blocked, err := sourceTree(t.Context(), test.Dir)
+			if tree != "" {
+				defer func() { _ = os.RemoveAll(tree) }()
+			}
+			if !errors.Is(err, test.Want) || (tree != "") != test.WantTree || (blocked != "") != test.WantBlocked {
+				t.Errorf("sourceTree = %q, %q, %v, want tree %v blocked %v error %v",
+					tree, blocked, err, test.WantTree, test.WantBlocked, test.Want)
 			}
 		})
 	}
@@ -1453,9 +1463,10 @@ func TestDockerSourceBuild(t *testing.T) {
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"configure": "#!/bin/sh\necho configured\n",
-		"lib.c":     "const char *greeting(void) { return \"hello 1.0\"; }\n",
-		"main.c":    "#include <stdio.h>\nconst char *greeting(void);\nint main(void) { puts(greeting()); return 0; }\n",
+		".gitignore": ".env\n",
+		"configure":  "#!/bin/sh\necho configured\n",
+		"lib.c":      "const char *greeting(void) { return \"hello 1.0\"; }\n",
+		"main.c":     "#include <stdio.h>\nconst char *greeting(void);\nint main(void) { puts(greeting()); return 0; }\n",
 		"Makefile": "all: hello\nlibhello.so: lib.c\n\tcc -shared -fPIC -o $@ lib.c\n" +
 			"hello: main.c libhello.so\n\tcc -o $@ main.c -L. -lhello\ninstall: all\n" +
 			"\tinstall -m755 hello /usr/local/bin/hello\n\tinstall -m644 libhello.so /usr/local/lib/libhello.so\n",
@@ -1465,19 +1476,26 @@ func TestDockerSourceBuild(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The stash below keeps this ignored file as an object of the host's store.
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("TOKEN=kibble-marker\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"init", "-q"}, {"add", "-A"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init"},
 		{"config", "--local", "http.https://example.invalid/.extraheader", "AUTHORIZATION: kibble-marker"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "stash", "-a", "-q"},
 	} {
 		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
 	runner := &DockerRunner{Image: "golang:1.26", Timeout: 120 * time.Second}
-	// The first line fails the recipe if the token planted in the host's git
-	// config reached the container, so neither result below can be met then.
-	recipe := []string{"if grep -rqs kibble-marker .git; then exit 9; fi", "./configure", "make", "make install"}
+	// The first two lines fail the recipe if the token planted in the host's git
+	// config or the stashed file reached the container, so neither result below
+	// can be met then.
+	recipe := []string{"if grep -rqs kibble-marker .git; then exit 9; fi",
+		"if git cat-file --batch-all-objects --batch | grep -aq kibble-marker; then exit 9; fi", "./configure", "make", "make install"}
 	res := runner.Run(ctx, InstallStep{Repo: "hello", Kind: "source-build", Run: true, Block: recipe, dir: dir})
 	if res.Status != StatusFail || !strings.Contains(res.Detail, "libhello.so") {
 		t.Errorf("without ldconfig: status %s detail %q, want FAIL naming libhello.so", res.Status, res.Detail)
