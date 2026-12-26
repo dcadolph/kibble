@@ -14,6 +14,10 @@
 <p align="center">
   <a href="https://github.com/dcadolph/kibble/releases"><img
     src="https://img.shields.io/github/v/release/dcadolph/kibble" alt="Release"></a>
+  <a href="https://pkg.go.dev/github.com/dcadolph/kibble"><img
+    src="https://pkg.go.dev/badge/github.com/dcadolph/kibble.svg" alt="Go reference"></a>
+  <a href="https://app.codecov.io/gh/dcadolph/kibble"><img
+    src="https://codecov.io/gh/dcadolph/kibble/graph/badge.svg" alt="Test coverage"></a>
   <img src="https://img.shields.io/github/go-mod/go-version/dcadolph/kibble" alt="Go version">
   <a href="LICENSE"><img
     src="https://img.shields.io/badge/license-MIT-blue" alt="License"></a>

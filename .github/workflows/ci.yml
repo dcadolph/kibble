@@ -6,6 +6,10 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The coverage upload signs in with the run's own identity, so no secret is kept.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -14,7 +18,18 @@ jobs:
           check-latest: true
       - run: go build ./...
       - run: go vet ./...
-      - run: go test ./...
+      # Many packages are tested from the main one, so every package is counted.
+      - run: go test -coverpkg=./... -coverprofile=coverage.out ./...
+      # Codecov hosts the public coverage report. A failed upload is the service's
+      # problem and not the code's, so it never fails the build.
+      - name: Upload coverage to Codecov
+        if: github.event_name == 'push'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: coverage.out
+          disable_search: true
+          use_oidc: true
+          fail_ci_if_error: false
 
   # The oldest Go that go.mod promises still has to build kibble.
   oldest-go:
