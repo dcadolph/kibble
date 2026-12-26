@@ -350,6 +350,15 @@ when the resolver cannot find `github.com` either, the line is `BLOCKED` with th
 `unreachable`. One run asks for at most ten names, all at once, and a name past the tenth
 blocks.
 
+A host that stands for the reader's own convicts nothing. `api.example.com`, and a name
+whose first label says whose it is, as in `your-app.com`, is `BLOCKED` with the reason
+`missing-fixture`.
+
+A page written with `<walkthrough-...>` tags is a tutorial for Google Cloud Shell, the only
+reader of those tags, and that machine has programs a container lacks. A missing program
+there is `BLOCKED` with the reason `missing-dependency`. On any other page it still
+convicts, since a page that calls a program without saying to install it is a real break.
+
 A parser's refusal of the document's own words is read before any excuse. A documented
 tool, or a program its install put beside it, that says it has no such flag has answered
 the claim, and no account, network, terminal, file, or directory changes the answer, so
@@ -407,7 +416,8 @@ a run unless `-strict` is set. A brew name that no index knows lands here too: t
 document may be fine and the lookup short, and the difference is settled by installing
 it, not by asserting one. A setting is read on the line that says it is missing, and a
 line that advises (hint, help, note, tip, info, warning) never names one, so a tool that
-mentions how to opt out of something has not said the setting is required. A lowercase
+mentions how to opt out of something has not said the setting is required. A message that
+asks for one of several settings is met by any one of them the documents set. A lowercase
 configuration key counts as documented when the documents write it the way a config file
 sets it (`auth-file: "/var/lib/ntfy/user.db"`), and a line that fails saying that key is
 not set is `SKIP` with the reason `missing-fixture`, since the reader edits that file and
@@ -845,6 +855,10 @@ line that calls a documented tool the install does not provide, such as a conda
 alternative next to a cargo install, is skipped rather than failed. A block that no
 longer works, a flag that changed, a command that prints an error where the docs
 promised output, all fail as `example` in CI.
+
+The session sets `GOBIN` for itself and does not export it. make passes a Makefile's own
+variable on to its programs only when the name came from the environment, so an exported
+one broke gdu's `GOBIN := go` for kibble and for no reader.
 
 The judgment of which lines to run is deterministic and conservative, because a check
 that cries wolf is worse than no check. A line is skipped, never failed, when it needs

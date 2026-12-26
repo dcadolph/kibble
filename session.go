@@ -169,7 +169,8 @@ func sessionScript(plan *kplan.Plan, installSecs, lineSecs int) (string, map[str
 	// the line after it: ripgrep's pre-rg line came back GAP on one run and
 	// BLOCKED on the next from the same code.
 	b.WriteString(`exec 2>&1
-export GOBIN="$(go env GOPATH 2>/dev/null || echo /root/go)/bin"
+export -n GOBIN
+GOBIN="$(go env GOPATH 2>/dev/null || echo /root/go)/bin"
 export PATH="$GOBIN:$HOME/.local/bin:${CARGO_HOME:-$HOME/.cargo}/bin:$PATH:` + npmLocalBin + `"
 export EDITOR=true VISUAL=true GIT_EDITOR=` + gitEditorPath + `
 cat > ` + gitEditorPath + ` <<'KIBBLE-EDITOR'

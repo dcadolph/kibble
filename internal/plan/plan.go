@@ -144,6 +144,9 @@ type PlanStep struct {
 	// Includes marks a step of a document that pulls code into its page
 	// through an include directive, which kibble does not render.
 	Includes bool `json:"includes,omitempty"`
+	// CloudShell marks a step of a tutorial made for Google Cloud Shell, a
+	// machine that already has the programs such a page calls.
+	CloudShell bool `json:"cloudShell,omitempty"`
 	// Fresh marks a step of a document whose first runnable block creates a
 	// project. Such a document runs in an empty directory rather than in the
 	// checkout, as its reader would, with the tools still installed.
@@ -400,10 +403,12 @@ func BuildCheckoutPlan(repo string, co *checkout.Listing, markdown string, binar
 	pl.spreadNonzeroOK()
 	pl.flagNonzeroOK()
 	includes := docblock.HasIncludes(markdown)
+	cloudShell := reCloudShell.MatchString(markdown)
 	for i := range p.Steps {
 		p.Steps[i].Fresh = fresh
 		p.Steps[i].AssumesRepo = pl.assumesRepo
 		p.Steps[i].Includes = includes
+		p.Steps[i].CloudShell = cloudShell
 		p.Steps[i].ClonedSelf = cloned >= 0 && i >= cloned
 	}
 	return p
@@ -451,6 +456,9 @@ func (pl *planner) spreadNonzeroOK() {
 		}
 	}
 }
+
+// reCloudShell matches the tags only a Cloud Shell tutorial is written with.
+var reCloudShell = regexp.MustCompile(`<walkthrough-[a-z-]+[\s>]`)
 
 // planner accumulates plan state as blocks are processed in document order.
 type planner struct {

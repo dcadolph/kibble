@@ -406,7 +406,8 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 		roots[r] = true
 	}
 	for _, s := range plan.Steps {
-		es := exampleStep{ID: s.ID, Doc: s.Doc, Heading: s.Heading, Fresh: s.Fresh, Includes: s.Includes}
+		es := exampleStep{ID: s.ID, Doc: s.Doc, Heading: s.Heading, Fresh: s.Fresh,
+			Includes: s.Includes, CloudShell: s.CloudShell}
 		section := fmt.Sprintf("%s\x00%s\x00%d", s.Doc, s.Heading, s.Details)
 		for i, l := range s.Lines {
 			key := fmt.Sprintf("%s:%d", s.ID, i)
@@ -491,6 +492,11 @@ func buildOutcomes(plan *kplan.Plan, outcomes map[string]lineOutcome, wrapped ma
 				}
 				recordMembers(members, o)
 				lr = classifyLineResult(lr, l, o, wrapped[key], documented, lineBudget)
+				if s.CloudShell && lr.Status == StatusFail && lr.sig == evidence.MissingTool {
+					lr.Status, lr.Reason, lr.sig = StatusBlocked, ReasonMissingDependency, ""
+					lr.Detail = "the page is a tutorial for Google Cloud Shell, which has programs the container lacks: " +
+						lr.sigLine
+				}
 			}
 			if changesDir(l.Cmd) {
 				entered[section] = true

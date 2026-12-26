@@ -44,6 +44,8 @@ type exampleStep struct {
 	// Includes marks a step whose document gives code through an include
 	// directive kibble does not render.
 	Includes bool
+	// CloudShell marks a step of a tutorial made for Google Cloud Shell.
+	CloudShell bool
 	// Lines are the line outcomes in documented order.
 	Lines []lineResult
 }

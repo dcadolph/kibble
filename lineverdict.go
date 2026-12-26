@@ -418,6 +418,11 @@ func silentCannotExecute(cmd string, o lineOutcome) bool {
 // signal. A 128 with a line from git is not such a code.
 func convictOrBlock(lr lineResult, o lineOutcome, tail string) lineResult {
 	sig, line, ok := findSignature(lr.Cmd, o)
+	if ok && sig == evidence.DNSTypo && readersHost(lr.Cmd) {
+		lr.Status, lr.Reason = StatusBlocked, ReasonMissingFixture
+		lr.Detail = "asks a host that stands for the reader's own: " + line
+		return lr
+	}
 	if !ok {
 		if unread := unreadExit(o); unread != "" {
 			lr.Status = StatusFail
@@ -468,12 +473,16 @@ var reReservedHost = regexp.MustCompile(
 // deadHost reports whether a line failed on a host it writes that does not
 // exist, and none of its hosts stands in for the reader's own.
 func deadHost(cmd string, o lineOutcome) bool {
-	if !hasSignature(cmd, o, evidence.DNSTypo) {
-		return false
-	}
+	return hasSignature(cmd, o, evidence.DNSTypo) && !readersHost(cmd)
+}
+
+// readersHost reports whether a line writes a host that stands in for the
+// reader's own, by its whole name or by its first label, as your-app.com does.
+func readersHost(cmd string) bool {
 	_, hosts := evidence.Literals(cmd)
-	return !slices.ContainsFunc(hosts, func(h string) bool {
-		return reReservedHost.MatchString(h) || docblock.HasPlaceholder(h) || docblock.IsReaderNamed(h)
+	return slices.ContainsFunc(hosts, func(h string) bool {
+		label, _, _ := strings.Cut(h, ".")
+		return reReservedHost.MatchString(h) || docblock.HasPlaceholder(h) || docblock.IsReaderNamed(label)
 	})
 }
 
@@ -1179,7 +1188,7 @@ func documentedConfigKey(lines []string, documented map[string]bool) string {
 // as documented when the document names anything sharing its prefix.
 func undocumentedSetting(lines []string, documented map[string]bool) string {
 	for _, line := range lines {
-		if !reMissingPhrase.MatchString(line) {
+		if !reMissingPhrase.MatchString(line) || offersDocumented(line, documented) {
 			continue
 		}
 		for _, m := range reSettingName.FindAllString(line, -1) {
@@ -1202,6 +1211,17 @@ func undocumentedSetting(lines []string, documented map[string]bool) string {
 		}
 	}
 	return ""
+}
+
+// reOneOf matches a message that is satisfied by any one of what it lists.
+var reOneOf = regexp.MustCompile(`(?i)\b(?:one of|any of|either|at least one)\b`)
+
+// offersDocumented reports whether a line offers a choice of settings and the
+// document has the reader set one of them.
+func offersDocumented(line string, documented map[string]bool) bool {
+	at := reOneOf.FindStringIndex(line)
+	return at != nil && slices.ContainsFunc(reSettingName.FindAllString(line[at[1]:], -1),
+		func(m string) bool { return documented[m] })
 }
 
 // bareOperandAfterSub returns the first operand after the command word that is
